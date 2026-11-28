@@ -54,7 +54,7 @@ function masalariUret() {
 }
 
 const KULLANICILAR = [
-  { id: 'u1', ad: 'Ahmet Kaan T.', guvenSkoru: 100 },
+  { id: 'u1', ad: 'Öğrenci', guvenSkoru: 100 },
   { id: 'u2', ad: 'Mehmet Kaya', guvenSkoru: 100 },
   { id: 'u3', ad: 'Zeynep Demir', guvenSkoru: 100 },
   { id: 'u4', ad: 'Can Öztürk', guvenSkoru: 65 },
