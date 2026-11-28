@@ -4,6 +4,7 @@ import {
   kullaniciId, kullaniciCikis, kullaniciListesiCiz, goreliZaman, depo, sureYaz,
 } from './api.js';
 import { krokiCiz, lejantCiz, segmentBagla, ozellikMetni } from './kroki.js';
+import { parseQuery, toQuery, validate, etiketler, alanKaldir, tercihAdi, BOS_FILTRE, bosMu } from './filters.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -13,10 +14,12 @@ const D = {
   doluluk: null,
   bildirimler: [],
   kat: 1,
-  etiketler: new Set(),  // priz | cam | sessiz | gunes | grup
-  kisi: 2,               // grup seçiliyken kişi sayısı
+  filtre: validate(BOS_FILTRE), // TEK DURUM: her zaman validate()'ten geçmiş tam filtre (URL ile aynı)
+  sonKisi: 2,            // Grup etiketi açılınca kullanılacak kişi sayısı
   oneriler: null,        // null = sorulmadı, [] = sonuç yok
-  filtre: null,
+  gevsetildi: [],        // vazgeçilen tercihler
+  neden: '',             // sohbet cevabının açıklaması (hızlı etiket yolunda boş)
+  sonIstek: '',          // son sohbet metni
   oneriOdak: 0,          // büyük kartta gösterilen öneri
   aiYukleniyor: false,
   aiNo: 0,               // eski cevapları yok saymak için istek sayacı
@@ -63,6 +66,9 @@ function uygulamaBaslat() {
   $('#ust-sag').hidden = false;
   D.sonGorulen = Number(depo.al(`yervar.sonGorulen.${kullaniciId()}`, '0')) || 0;
   sekmeGec(location.hash.slice(1) || 'harita', false);
+  // Paylaşılabilir link: /?priz=1&sessiz=1#harita → aynı öneri
+  const urlFiltre = parseQuery(location.search);
+  if (!bosMu(urlFiltre)) filtreUygula(urlFiltre);
   sayacBaslat();
   yoklayici = yoklama(yenile, 3000);
 }
@@ -196,45 +202,112 @@ for (const d of document.querySelectorAll('dialog.sheet')) {
   });
 }
 
-// ================= AI arama + hızlı etiketler =================
-const ETIKET_METNI = { priz: 'prizli', cam: 'cam kenarı', sessiz: 'sessiz', gunes: 'güneş almayan' };
+// ================= Öneri hattı: tek durum D.filtre, tek fonksiyon filtreUygula =================
+// Hızlı etiketler LLM'e gitmez (GET /api/tables?…); sohbet POST /api/ai/recommend → query → aynı fonksiyon.
+const HIZLI = ['priz', 'camKenari', 'sessiz', 'gunesAlmayan'];
+const sadeMetin = (m) => String(m).replace(/^\S+\s+/, ''); // "🔌 Prizli" → "Prizli" (ekran okuyucu için)
 
-const kisiGuncelle = segmentBagla($('#kisi-secici'), D.kisi, (v) => { D.kisi = Number(v); aiSor(); });
+const kisiGuncelle = segmentBagla($('#kisi-secici'), D.filtre.kisi > 1 ? D.filtre.kisi : 2, (v) => {
+  D.sonKisi = Number(v);
+  filtreUygula({ ...D.filtre, kisi: D.sonKisi });
+});
 const katGuncelle = segmentBagla($('#kat-secici'), D.kat, (v) => { D.kat = Number(v); haritaCiz(); });
+
+/**
+ * Tüm öneri akışı buradan geçer: validate → toQuery → adres çubuğu → (q varsa) GET /api/tables?q.
+ * `oneriler` verilirse (sohbet cevabı) ekstra istek atılmaz; URL/etiket/state yine aynı yoldan güncellenir.
+ */
+async function filtreUygula(filtre, { neden = '', oneriler, gevsetildi } = {}) {
+  const f = validate(filtre);
+  const q = toQuery(f);
+  D.filtre = f;
+  D.neden = neden || '';
+  D.oneriOdak = 0;
+  history.replaceState(null, '', (q ? `?${q}` : location.pathname) + location.hash);
+  const no = ++D.aiNo;
+  aiDurum(false);
+  etiketleriCiz();
+  aktifFiltreCiz();
+
+  if (!q) {
+    D.oneriler = null;
+    D.gevsetildi = [];
+  } else if (Array.isArray(oneriler)) {
+    D.oneriler = oneriler;
+    D.gevsetildi = gevsetildi || [];
+    odakKatinaGec();
+  } else {
+    try {
+      const c = await api('GET', `/api/tables?${q}`);
+      if (no !== D.aiNo) return;
+      if (Array.isArray(c.tables)) D.tables = c.tables;
+      if (c.doluluk) D.doluluk = c.doluluk;
+      D.oneriler = Array.isArray(c.oneriler) ? c.oneriler : [];
+      D.gevsetildi = Array.isArray(c.gevsetildi) ? c.gevsetildi : [];
+      if (c.filtre) { D.filtre = validate(c.filtre); etiketleriCiz(); aktifFiltreCiz(); }
+      odakKatinaGec();
+    } catch (err) {
+      if (no !== D.aiNo) return;
+      hataGoster(err);
+      D.oneriler = null;
+      D.gevsetildi = [];
+    }
+  }
+  oneriKartCiz();
+  haritaCiz();
+}
 
 function etiketleriCiz() {
   for (const b of document.querySelectorAll('#etiketler .etiket')) {
-    b.setAttribute('aria-pressed', String(D.etiketler.has(b.dataset.etiket)));
+    const alan = b.dataset.etiket;
+    const secili = alan === 'grup' ? D.filtre.kisi > 1 : D.filtre[alan] === true;
+    b.setAttribute('aria-pressed', String(secili));
   }
-  $('#grup-secim').hidden = !D.etiketler.has('grup');
-  kisiGuncelle(D.kisi);
+  $('#grup-secim').hidden = !(D.filtre.kisi > 1);
+  if (D.filtre.kisi > 1) kisiGuncelle(D.filtre.kisi);
+  const son = $('#son-istek');
+  son.hidden = !D.sonIstek;
+  son.textContent = D.sonIstek ? `Son isteğin: “${D.sonIstek}”` : '';
+}
+
+function aktifFiltreCiz() {
+  const kap = $('#aktif-filtre');
+  const liste = etiketler(D.filtre);
+  kap.hidden = !liste.length;
+  kap.innerHTML = liste.length ? `<span class="aktif-baslik">Aranan:</span>${liste.map((e) =>
+    `<button type="button" class="filtre-cip" data-kaldir="${h(e.alan)}" aria-label="${h(sadeMetin(e.metin))} filtresini kaldır">${h(e.metin)}<span class="cip-x" aria-hidden="true">✕</span></button>`).join('')}
+    <button type="button" class="metin-btn" data-temizle>Tümünü temizle</button>` : '';
 }
 
 $('#etiketler').addEventListener('click', (e) => {
   const b = e.target.closest('.etiket');
   if (!b) return;
-  const k = b.dataset.etiket;
-  if (D.etiketler.has(k)) D.etiketler.delete(k); else D.etiketler.add(k);
-  etiketleriCiz();
-  aiSor();
+  const alan = b.dataset.etiket;
+  const f = { ...D.filtre };
+  if (alan === 'grup') f.kisi = f.kisi > 1 ? 1 : (D.sonKisi || 2);
+  else if (HIZLI.includes(alan)) f[alan] = f[alan] === true ? null : true;
+  filtreUygula(f);
 });
+
+function filtreTemizle() {
+  D.sonIstek = '';
+  $('#ai-metin').value = '';
+  filtreUygula(BOS_FILTRE);
+}
+
+function filtreTiklama(e) {
+  const k = e.target.closest('[data-kaldir]');
+  if (k) { filtreUygula(alanKaldir(D.filtre, k.dataset.kaldir)); return true; }
+  if (e.target.closest('[data-temizle]')) { filtreTemizle(); return true; }
+  return false;
+}
+$('#aktif-filtre').addEventListener('click', filtreTiklama);
 
 $('#ai-form').addEventListener('submit', (e) => {
   e.preventDefault();
   $('#ai-metin').blur();
-  aiSor({ bosDaSor: true });
+  sohbetGonder();
 });
-
-function oneriTemizle() {
-  D.aiNo++;
-  D.oneriler = null;
-  D.filtre = null;
-  D.oneriOdak = 0;
-  D.aiYukleniyor = false;
-  aiDurum(false);
-  oneriKartCiz();
-  haritaCiz();
-}
 
 function aiDurum(yukleniyor) {
   D.aiYukleniyor = yukleniyor;
@@ -242,48 +315,35 @@ function aiDurum(yukleniyor) {
   $('#ai-btn').textContent = yukleniyor ? 'Arıyor…' : 'Öner';
 }
 
-async function aiSor({ bosDaSor = false } = {}) {
-  const parcalar = [$('#ai-metin').value.trim(),
-    ...[...D.etiketler].filter((k) => ETIKET_METNI[k]).map((k) => ETIKET_METNI[k])].filter(Boolean);
-  const grup = D.etiketler.has('grup');
-  if (!parcalar.length && !grup && !bosDaSor) { oneriTemizle(); return; }
+async function sohbetGonder() {
+  const metin = $('#ai-metin').value.trim();
+  if (!metin) {
+    if (!bosMu(D.filtre)) filtreUygula(D.filtre);
+    else toast('Nasıl bir yer aradığını yaz ya da bir etikete dokun.');
+    return;
+  }
   const no = ++D.aiNo;
   aiDurum(true);
   oneriKartCiz();
   try {
-    const c = await api('POST', '/api/ai/recommend', { metin: parcalar.join(', '), kisiSayisi: grup ? D.kisi : 1 });
+    const c = await api('POST', '/api/ai/recommend', { metin, oncekiFiltre: D.filtre });
     if (no !== D.aiNo) return;
-    D.oneriler = c.oneriler || [];
-    D.filtre = c.filtre || {};
-    D.oneriOdak = 0;
-    odakKatinaGec();
+    D.sonIstek = metin;
+    $('#ai-metin').value = '';
+    const yeni = typeof c?.query === 'string' ? parseQuery(c.query) : validate(c?.filtre);
+    await filtreUygula(yeni, { neden: c?.neden, oneriler: c?.oneriler, gevsetildi: c?.gevsetildi });
   } catch (err) {
     if (no !== D.aiNo) return;
     hataGoster(err);
-    D.oneriler = null;
-  } finally {
-    if (no === D.aiNo) {
-      aiDurum(false);
-      oneriKartCiz();
-      haritaCiz();
-    }
+    aiDurum(false);
+    D.oneriImza = '';
+    oneriKartCiz();
   }
 }
 
 function odakKatinaGec() {
   const masa = masaBul(D.oneriler?.[D.oneriOdak]?.tableIds?.[0]);
   if (masa && masa.kat !== D.kat) { D.kat = masa.kat; katGuncelle(D.kat); }
-}
-
-function filtreMetni(f) {
-  if (!f) return [];
-  const p = [];
-  if (f.priz === true) p.push('prizli'); if (f.priz === false) p.push('prizsiz');
-  if (f.camKenari === true) p.push('cam kenarı'); if (f.camKenari === false) p.push('cam kenarı olmayan');
-  if (f.sessiz === true) p.push('sessiz bölge');
-  if (f.gunes === 'istiyor') p.push('güneş alan'); if (f.gunes === 'istemiyor') p.push('güneş almayan');
-  if (f.kat) p.push(`${f.kat}. kat`);
-  return p;
 }
 
 // ---- Rezervasyon engeli (sunucu da kontrol eder) ----
@@ -300,10 +360,17 @@ function rezervEngel() {
 }
 const ayirMetni = (n) => (n > 1 ? 'Bu masaları ayır' : 'Bu masayı ayır');
 const masaAdi = (ids) => ids.join(' · ');
+const tercihMetni = (alan) => tercihAdi(alan, D.filtre[alan]);
+
+function eslesmeHtml(o) {
+  const var_ = (o.eslesen || []).map((a) => `<li class="var"><span class="isaret" aria-hidden="true">✓</span>${h(tercihMetni(a))}<span class="gizli-etiket"> (uyuyor)</span></li>`);
+  const yok = (o.eslesmeyen || []).map((a) => `<li class="yok"><span class="isaret" aria-hidden="true">✗</span>${h(tercihMetni(a))}<span class="gizli-etiket"> (uymuyor)</span></li>`);
+  return var_.length || yok.length ? `<ul class="eslesme" aria-label="Tercihlerin">${[...var_, ...yok].join('')}</ul>` : '';
+}
 
 function oneriKartCiz() {
   const engel = rezervEngel();
-  const imza = JSON.stringify([D.aiYukleniyor, D.oneriler, D.oneriOdak, D.filtre, engel,
+  const imza = JSON.stringify([D.aiYukleniyor, D.oneriler, D.oneriOdak, D.filtre, D.neden, D.gevsetildi, engel,
     (D.oneriler || []).flatMap((o) => o.tableIds).map((id) => masaBul(id)?.durum)]);
   if (imza === D.oneriImza) return;
   D.oneriImza = imza;
@@ -312,20 +379,28 @@ function oneriKartCiz() {
   if (D.aiYukleniyor) {
     kutu.innerHTML = `<div class="neden-kart yukleniyor" role="status">
       <p class="ai-isaret">✨ Yapay zekâ önerisi</p>
-      <p class="neden-metin">Sana uygun masaları karşılaştırıyorum…</p>
+      <p class="neden-metin">İsteğini anlıyorum, uygun masaları karşılaştırıyorum…</p>
       <div class="iskelet" aria-hidden="true"><i></i><i></i></div>
     </div>`;
     return;
   }
   if (!D.oneriler) { kutu.innerHTML = ''; return; }
 
-  const anlasilan = filtreMetni(D.filtre);
-  const anlasilanHtml = anlasilan.length ? `<p class="anladigim">Anladığım: ${h(anlasilan.join(', '))}</p>` : '';
+  const baslik = `<p class="ai-isaret">${D.neden ? '✨ Yapay zekâ önerisi' : 'Sana en uygun masa'}</p>`;
+  const nedenHtml = D.neden ? `<p class="neden-metin">${h(D.neden)}</p>` : '';
+  const gevsek = (D.gevsetildi || []).map(tercihMetni);
+  const gevsekHtml = gevsek.length
+    ? `<p class="gevsetme-not"><b>Tüm tercihlerine uyan boş masa yok;</b> şunlardan vazgeçildi: ${h(gevsek.join(', '))}</p>` : '';
+
   if (!D.oneriler.length) {
+    const zorunlu = etiketler(D.filtre).filter((e) => e.alan === 'kisi' || e.alan === 'kat');
     kutu.innerHTML = `<div class="neden-kart">
-      <div class="neden-ust"><p class="ai-isaret">✨ Yapay zekâ önerisi</p><button type="button" class="metin-btn" data-temizle>Temizle</button></div>
-      ${anlasilanHtml}
-      <p class="neden-metin">Bu isteğe uyan boş masa bulamadım. Bir etiketi kaldırıp tekrar dene.</p>
+      ${D.neden ? baslik : ''}
+      <h2 class="neden-masa kucuk-baslik">Bu koşullarda boş masa yok</h2>
+      ${nedenHtml}
+      <p class="neden-metin">${zorunlu.length ? 'Bu koşulu kaldırırsan boş masa bulunabilir:' : 'Yukarıdaki filtrelerden birini ✕ ile kaldırıp tekrar dene.'}</p>
+      ${zorunlu.length ? `<div class="diger-oneriler">${zorunlu.map((e) =>
+        `<button type="button" class="filtre-cip acik" data-kaldir="${h(e.alan)}" aria-label="${h(sadeMetin(e.metin))} filtresini kaldır">${h(e.metin)}<span class="cip-x" aria-hidden="true">✕</span></button>`).join('')}</div>` : ''}
     </div>`;
     return;
   }
@@ -333,31 +408,28 @@ function oneriKartCiz() {
   const o = D.oneriler[D.oneriOdak] || D.oneriler[0];
   const ilk = masaBul(o.tableIds[0]);
   const doluVar = o.tableIds.some((id) => masaBul(id) && masaBul(id).durum !== 'bos');
-  const not = engel || (doluVar ? 'Bu masa az önce doldu. Diğer seçeneklere bak.' : '');
+  const not = engel || (doluVar ? (o.tableIds.length > 1 ? 'Bu masalardan biri az önce doldu.' : 'Bu masa az önce doldu.') : '');
   const digerleri = D.oneriler.map((x, i) => [x, i]).filter(([, i]) => i !== D.oneriOdak);
   kutu.innerHTML = `<article class="neden-kart" aria-labelledby="neden-masa">
-    <div class="neden-ust"><p class="ai-isaret">✨ Yapay zekâ önerisi</p><button type="button" class="metin-btn" data-temizle>Temizle</button></div>
-    ${anlasilanHtml}
+    ${baslik}
     <div class="neden-masa-satir">
       <h2 class="neden-masa" id="neden-masa">${h(masaAdi(o.tableIds))}</h2>
       <span class="neden-kat">${ilk ? `${ilk.kat}. kat` : ''}${Number.isFinite(o.puan) ? ` · Uygunluk %${h(o.puan)}` : ''}</span>
     </div>
-    <p class="neden-metin">${h(o.neden)}</p>
+    ${eslesmeHtml(o)}
+    ${nedenHtml}
+    ${gevsekHtml}
     <button type="button" class="btn tam" data-ayir ${not ? 'disabled aria-describedby="neden-not"' : ''}>${ayirMetni(o.tableIds.length)}</button>
     ${not ? `<p class="engel-not" id="neden-not">${h(not)}</p>` : ''}
+    ${doluVar && !engel ? '<button type="button" class="btn ikincil tam" data-yeniden>Yeniden öner</button>' : ''}
     ${digerleri.length ? `<div class="diger-oneriler"><span>Diğer seçenekler:</span>${digerleri.map(([x, i]) =>
-      `<button type="button" class="oneri-cip" data-odak="${i}" aria-label="Diğer öneri ${h(masaAdi(x.tableIds))}: göster">${h(masaAdi(x.tableIds))}</button>`).join('')}</div>` : ''}
+      `<button type="button" class="oneri-cip" data-odak="${i}" aria-label="Diğer öneri ${h(masaAdi(x.tableIds))}, uygunluk yüzde ${h(x.puan)}: göster">${h(masaAdi(x.tableIds))}${Number.isFinite(x.puan) ? ` <span class="cip-puan">%${h(x.puan)} uygun</span>` : ''}</button>`).join('')}</div>` : ''}
   </article>`;
 }
 
 $('#ai-sonuc').addEventListener('click', (e) => {
-  if (e.target.closest('[data-temizle]')) {
-    D.etiketler.clear();
-    $('#ai-metin').value = '';
-    etiketleriCiz();
-    oneriTemizle();
-    return;
-  }
+  if (filtreTiklama(e)) return;
+  if (e.target.closest('[data-yeniden]')) { filtreUygula(D.filtre); return; }
   const odak = e.target.closest('[data-odak]');
   if (odak) {
     D.oneriOdak = Number(odak.dataset.odak);
@@ -501,12 +573,7 @@ async function rezerveEt(tableIds, btn) {
   try {
     await api('POST', '/api/reservations', { tableIds });
     toast(`${masaAdi(tableIds)} senin için ayrıldı.`, 'basari');
-    D.etiketler.clear();
-    $('#ai-metin').value = '';
-    etiketleriCiz();
-    D.aiNo++;
-    D.oneriler = null;
-    D.filtre = null;
+    filtreTemizle();
     D.oturumImza = '';
     await yenile();
     panelAc({ mod: 'ilerleme' });
@@ -621,14 +688,15 @@ function rezsizOneriHtml() {
   if (!o) return '<p class="soluk kucuk">Sana uygun boş masalar aranıyor…</p>';
   if (!o.length) return '<p class="soluk kucuk">Şu an önerilecek boş masa yok, haritaya göz at.</p>';
   return `<p class="alt-baslik">Önerilen boş masalar</p><ul class="rezsiz-liste">${o.map((x) => `
-    <li><b>${h(masaAdi(x.tableIds))}</b><span class="soluk kucuk">${h(x.neden)}</span>
+    <li><b>${h(masaAdi(x.tableIds))}</b><span class="soluk kucuk">${Number.isFinite(x.puan) ? `Uygunluk %${h(x.puan)} · ` : ''}${h(x.tableIds.map((id) => masaBul(id)).filter(Boolean).map(ozellikMetni).join(' / '))}</span>
       ${qrLink('table', x.tableIds[0], `${h(x.tableIds[0])} masa QR sayfasını bu cihazda aç`)}</li>`).join('')}</ul>`;
 }
 
 async function rezsizOneriGetir(sessionId) {
   D.rezsizOneri = { sessionId, oneriler: null };
   try {
-    const c = await api('POST', '/api/ai/recommend', { metin: '', kisiSayisi: 1 });
+    const c = await api('GET', '/api/tables?kisi=1');
+    if (Array.isArray(c.tables)) D.tables = c.tables;
     D.rezsizOneri = { sessionId, oneriler: c.oneriler || [] };
   } catch {
     D.rezsizOneri = { sessionId, oneriler: [] };

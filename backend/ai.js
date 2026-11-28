@@ -1,18 +1,14 @@
-// ai.js — masa önerisi + şikâyet analizi (Google Gemini + kural tabanlı yedek).
-// Dışa açık yüzey SADECE: recommendTables, analyzeComplaint (bkz. CONTRACT.md).
-// Fonksiyonlar asla throw etmez; LLM yoksa / hata verirse kural tabanlı yedek çalışır.
+// ai.js — masa önerisi (filtre çıkarımı + "neden" metni) + şikâyet analizi (Google Gemini + kural tabanlı yedek).
+// Dışa açık yüzey SADECE: recommendTables, analyzeComplaint (bkz. CONTRACT.md "Öneri hattı").
+// Masa seçimini HER ZAMAN ranking.js yapar; LLM sadece filtre ve `neden` üretir. Fonksiyonlar asla throw etmez.
+
+import { BOS_FILTRE, TERCIHLER, validate, toQuery } from './filters.js';
+import { rankTables, gunesliMi } from './ranking.js';
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const LLM_TIMEOUT_MS = 5000;
-const MAX_ONERI = 3;
-const NEDEN_MAX = 140;
+const NEDEN_MAX = 220;
 const OZET_MAX = 100;
-
-// Puanlama ağırlıkları (eşleşme +w, eşleşmeme −w)
-const AGIRLIK = { priz: 20, camKenari: 15, sessiz: 15, gunes: 20, kat: 25 };
-// Grup: komşu masalar ~12–15 birim; bunun üstündeki ortalama ikili mesafe cezalandırılır
-const GRUP_MESAFE_TOLERANS = 15;
-const GRUP_MESAFE_CEZA = 0.7; // birim başına puan
 
 const CEPHE_AD = { dogu: 'doğu', bati: 'batı', kuzey: 'kuzey', guney: 'güney', ic: 'iç' };
 
@@ -39,44 +35,25 @@ function kisalt(s, max) {
   return (bosluk > max * 0.6 ? kes.slice(0, bosluk) : kes).replace(/[\s,.;:]+$/, '') + '…';
 }
 
-function clampInt(n, lo, hi) {
-  return Math.max(lo, Math.min(hi, Math.round(n)));
-}
-
-function mesafe(a, b) {
-  if (a.kat !== b.kat) return Infinity;
-  return Math.hypot((Number(a.x) || 0) - (Number(b.x) || 0), (Number(a.y) || 0) - (Number(b.y) || 0));
-}
-
-/** CONTRACT.md güneş kuralı. */
-function gunesliMi(table, saat) {
-  if (table.camKenari !== true) return false;
-  switch (table.cephe) {
-    case 'dogu': return saat >= 7 && saat < 12;
-    case 'bati': return saat >= 13 && saat < 19;
-    case 'guney': return saat >= 10 && saat < 16;
-    default: return false;
-  }
-}
-
-function idSirala(a, b) {
-  return String(a).localeCompare(String(b), 'tr', { numeric: true });
-}
+const buyukBas = (s) => (s ? s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1) : s);
 
 // ---------------------------------------------------------------------------
 // Gemini
 // ---------------------------------------------------------------------------
 
 /** Gemini'yi çağırır; JSON nesnesi döner. Anahtar yok / HTTP hata / zaman aşımı / bozuk JSON → null. */
-async function callGemini(systemText, userText) {
+async function callGemini(systemText, userText, ekConfig = {}) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const generationConfig = { responseMimeType: 'application/json', temperature: 0.2 };
-  // 2.5 Flash'ta "düşünme" gecikme ekler; 5 sn sınırı için kapatılır (sadece destekleyen modellerde).
-  if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  try {
-    const res = await fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
+  const birincil = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  // Kota (429) / kaldırılmış model (404) → hızlı hata; bir kez yedek modelle denenir (aynı 5 sn bütçesi içinde).
+  const yedekModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+  const signal = AbortSignal.timeout(LLM_TIMEOUT_MS);
+  const istek = (model) => {
+    const generationConfig = { responseMimeType: 'application/json', temperature: 0.2, ...ekConfig };
+    // 2.5 Flash'ta "düşünme" gecikme ekler; 5 sn sınırı için kapatılır (sadece destekleyen modellerde).
+    if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    return fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
@@ -84,14 +61,22 @@ async function callGemini(systemText, userText) {
         systemInstruction: { parts: [{ text: systemText }] },
         generationConfig,
       }),
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      signal,
     });
+  };
+  try {
+    let res = await istek(birincil);
+    if ((res.status === 429 || res.status === 404) && yedekModel && yedekModel !== birincil) {
+      console.warn(`[ai] Gemini HTTP ${res.status} (${birincil}), yedek model deneniyor: ${yedekModel}`);
+      res = await istek(yedekModel);
+    }
     if (!res.ok) {
       console.warn(`[ai] Gemini HTTP ${res.status}, kural tabanlı yedek kullanılıyor`);
       return null;
     }
     const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const parts = data?.candidates?.[0]?.content?.parts;
+    const text = Array.isArray(parts) ? parts.find((p) => typeof p?.text === 'string' && !p.thought)?.text : undefined;
     if (typeof text !== 'string') return null;
     const temiz = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const obj = JSON.parse(temiz);
@@ -103,242 +88,188 @@ async function callGemini(systemText, userText) {
 }
 
 // ---------------------------------------------------------------------------
-// Filtre çıkarımı
+// 1) Filtre çıkarımı (LLM)
 // ---------------------------------------------------------------------------
 
-function bosFiltre() {
-  return { priz: null, camKenari: null, sessiz: null, gunes: null, kat: null };
+const b = { type: 'BOOLEAN', nullable: true };
+const FILTRE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    priz: b, camKenari: b, sessiz: b, gunesAlmayan: b,
+    kisi: { type: 'INTEGER' },
+    kat: { type: 'INTEGER', nullable: true },
+    sure: { type: 'INTEGER', nullable: true },
+  },
+  required: ['priz', 'camKenari', 'sessiz', 'gunesAlmayan', 'kisi', 'kat', 'sure'],
+};
+
+const FILTRE_SYSTEM = `Sen bir üniversite kütüphanesi masa arama asistanısın. Öğrencinin Türkçe mesajını bir masa FİLTRESİNE çevirirsin.
+Alanlar (null = fark etmez):
+- priz (true/false/null): prizli masa. true → priz/şarj gerekiyor; false → prizsiz olsun.
+- camKenari (true/false/null): pencere/cam kenarı.
+- sessiz (true/false/null): sessiz çalışma bölgesi.
+- gunesAlmayan (true/false/null): true → şu an güneş almayan masa; false → güneş alan masa.
+- kisi (1–4): kaç kişilik yan yana masa. Belirtilmezse önceki değer (yoksa 1).
+- kat (1, 2 veya null): kat tercihi.
+- sure (dakika veya null): ne kadar çalışacağı. "2 saat" → 120, "90 dakika" → 90.
+Sana ÖNCEKİ filtre ve yeni mesaj verilir. Önceki filtreyi koru, SADECE mesajın değiştirdiği alanları güncelle ve tam filtreyi döndür.
+Mesaj "baştan", "sıfırla", "yeni arama", "her şeyi unut" gibi bir ifade içeriyorsa önceki filtreyi yok say ve boş filtreden başla.
+"fark etmez / şart değil / gerekmez" → o alan null. "prizsiz / priz olmasın" → priz false.
+Dolaylı ifadeler: "telefonum bitiyor", "şarjım az", "laptopumu şarj etmeliyim" → priz true. "gözüm kamaşmasın", "güneş vurmasın", "gölge olsun", "ekran parlamasın" → gunesAlmayan true. "güneşli olsun", "güneş alsın" → gunesAlmayan false. "manzara", "dışarıyı göreyim" → camKenari true. "kafa dinlemek", "odaklanmam lazım", "sınava çalışıyorum", "sakin" → sessiz true. "arkadaşımla" → kisi 2, "üç kişiyiz" → kisi 3. "üst kat" → kat 2, "zemin / giriş katı" → kat 1.
+Sadece JSON filtresi döndür. Masa kodu (A-1 gibi) veya şemada olmayan alan üretme.`;
+
+async function filtreLLM(metin, onceki) {
+  const girdi = `ÖNCEKİ FİLTRE: ${JSON.stringify(onceki)}\nYENİ MESAJ: ${metin}`;
+  const llm = await callGemini(FILTRE_SYSTEM, girdi, { responseSchema: FILTRE_SCHEMA, temperature: 0.1 });
+  if (!llm) return null;
+  const ham = llm.filtre && typeof llm.filtre === 'object' ? llm.filtre : llm; // {filtre:{...}} sarmalı da olur
+  return validate(ham);
 }
 
-function boolVeyaNull(v) {
-  return v === true || v === false ? v : null;
-}
+// ---------------------------------------------------------------------------
+// 2) Yedek: anahtar kelime eşleme (oncekiFiltre üzerine, sadece geçen alanlar değişir)
+// ---------------------------------------------------------------------------
 
-function filtreDogrula(obj) {
-  const f = bosFiltre();
-  if (!obj || typeof obj !== 'object') return f;
-  if (obj.filtre && typeof obj.filtre === 'object') obj = obj.filtre; // {filtre:{...}} sarmalını da kabul et
-  f.priz = boolVeyaNull(obj.priz);
-  f.camKenari = boolVeyaNull(obj.camKenari);
-  f.sessiz = boolVeyaNull(obj.sessiz);
-  f.gunes = obj.gunes === 'istiyor' || obj.gunes === 'istemiyor' ? obj.gunes : null;
-  const kat = Number(obj.kat);
-  f.kat = (typeof obj.kat === 'number' || typeof obj.kat === 'string') && (kat === 1 || kat === 2) ? kat : null;
-  return f;
-}
+const OLUMSUZ = '(?:gerekmez|gerek yok|gerekmiyor|sart degil|onemli degil|fark etmez|farketmez|umurumda degil)';
+const ISTEMEZ = '(?:istemiyorum|istemem|olmasin|olmayan|olmayacak)';
+const SAYI = { bir: 1, iki: 2, uc: 3, dort: 4 };
 
-const OLUMSUZ = '(?:gerekmez|gerek yok|sart degil|onemli degil|fark etmez|farketmez)';
-const ISTEMEZ = '(?:istemiyorum|istemem|olmasin|olmayan)';
-
-/** Kural tabanlı (anahtar kelime) filtre çıkarımı. */
-function filtreYedek(metin) {
+function filtreYedek(metin, onceki) {
   const t = norm(metin);
-  const f = bosFiltre();
-  if (!t) return f;
+  const f = { ...(/\b(bastan|sifirla|yeni arama|hepsini unut|her seyi unut|temizle)/.test(t) ? BOS_FILTRE : onceki) };
+  if (!t) return validate(f);
 
   // priz
   if (new RegExp(`(priz|sarj)\\w*\\s+(?:\\w+\\s+)?${OLUMSUZ}`).test(t)) f.priz = null;
   else if (/prizsiz/.test(t) || new RegExp(`priz\\w*\\s+${ISTEMEZ}`).test(t)) f.priz = false;
-  else if (/priz|sarj/.test(t)) f.priz = true;
+  else if (/priz|sarj|telefon\w*\s+(?:\w+\s+)?bit|pil\w*\s+(?:\w+\s+)?bit|laptop|bilgisayar|tablet/.test(t)) f.priz = true;
 
   // cam kenarı
   if (new RegExp(`(cam kenar|pencere)\\w*\\s+(?:\\w+\\s+)?${OLUMSUZ}`).test(t)) f.camKenari = null;
   else if (/(cam kenar|cam|pencere)\w*\s+(?:\w+\s+)?uzak/.test(t) || new RegExp(`(cam kenar|pencere)\\w*\\s+${ISTEMEZ}`).test(t)) f.camKenari = false;
-  else if (/cam kenar|pencere|manzara/.test(t)) f.camKenari = true;
+  else if (/cam kenar|pencere|manzara|disariyi gor/.test(t)) f.camKenari = true;
 
   // sessiz
   if (new RegExp(`(sessiz|sakin)\\w*\\s+(?:\\w+\\s+)?${OLUMSUZ}`).test(t)) f.sessiz = null;
-  else if (/sessiz|sakin|gurultusuz/.test(t)) f.sessiz = true;
+  else if (/sessiz|sakin|gurultusuz|kafa dinle|odaklan/.test(t)) f.sessiz = true;
 
   // güneş (önce olumsuz: "güneş almayan" içinde "güneş al" geçer)
-  if (/gunes\w*\s+(almayan|almasin|almiyor|istemiyorum|istemem|olmasin|olmayan|vurmayan|vurmasin|gormeyen)|golge|gunessiz|gunesten uzak|serin/.test(t)) {
-    f.gunes = 'istemiyor';
-  } else if (/gunesli|aydinlik|gunes\w*\s+(alan|alsin|istiyorum|isterim|vuran|goren|olsun)/.test(t)) {
-    f.gunes = 'istiyor';
-  }
+  if (new RegExp(`gunes\\w*\\s+(?:\\w+\\s+)?${OLUMSUZ}`).test(t)) f.gunesAlmayan = null;
+  else if (/gunes\w*\s+(almayan|almasin|almiyor|istemiyorum|istemem|olmasin|olmayan|vurmayan|vurmasin|gormeyen|girmesin)|kamas|golge|gunessiz|gunesten uzak|serin|parlamasin|yansima/.test(t)) f.gunesAlmayan = true;
+  else if (/gunesli|aydinlik|gunes\w*\s+(alan|alsin|istiyorum|isterim|vuran|goren|olsun)/.test(t)) f.gunesAlmayan = false;
+
+  // kişi
+  let m;
+  if ((m = t.match(/([1-4]|bir|iki|uc|dort)\s*(kisi|arkadas)/))) f.kisi = SAYI[m[1]] ?? Number(m[1]);
+  else if (/(ucumuz|uc kisi)/.test(t)) f.kisi = 3;
+  else if (/(ikimiz|arkadasimla|biriyle|partnerimle)/.test(t)) f.kisi = 2;
+  else if (/(yalniz|tek basima|tek kisi)/.test(t)) f.kisi = 1;
 
   // kat
-  if (/(?:^|[^0-9])1\s*\.?\s*kat|kat\s*1(?![0-9])|birinci kat|zemin|alt kat|giris kat/.test(t)) f.kat = 1;
+  if (/kat\w*\s+(?:\w+\s+)?(?:gerekmez|fark etmez|farketmez|onemli degil)/.test(t)) f.kat = null;
+  else if (/(?:^|[^0-9])1\s*\.?\s*kat|kat\s*1(?![0-9])|birinci kat|zemin|alt kat|giris kat/.test(t)) f.kat = 1;
   else if (/(?:^|[^0-9])2\s*\.?\s*kat|kat\s*2(?![0-9])|ikinci kat|ust kat/.test(t)) f.kat = 2;
 
-  return f;
-}
+  // süre
+  if ((m = t.match(/(\d+(?:[.,]5)?)\s*(?:saat|sa\b)/))) f.sure = Math.round(Number(m[1].replace(',', '.')) * 60);
+  else if ((m = t.match(/(\d+)\s*(?:dakika|dk)/))) f.sure = Number(m[1]);
+  else if (/yarim saat/.test(t)) f.sure = 30;
+  else if ((m = t.match(/\b(bir|iki|uc|dort)\s+saat/))) f.sure = SAYI[m[1]] * 60;
 
-/** Metindeki zaman ifadesinden güneş hesabı saati (yoksa null). */
-function saatIpucu(metin) {
-  const t = norm(metin);
-  if (!t) return null;
-  if (/ogleden sonra|ogle?den sonra|ikindi|aksam ustu|aksamustu/.test(t)) return { saat: 15, ifade: 'öğleden sonra' };
-  if (/sabah/.test(t)) return { saat: 9, ifade: 'sabah' };
-  if (/ogle(n|yin)?\b|oglen/.test(t)) return { saat: 12, ifade: 'öğlen' };
-  if (/aksam/.test(t)) return { saat: 18, ifade: 'akşam' };
-  return null;
-}
-
-const FILTRE_SYSTEM = `Sen bir üniversite kütüphanesi masa öneri asistanısın. Öğrencinin serbest Türkçe isteğini SADECE şu JSON nesnesine çevir:
-{"priz": true|false|null, "camKenari": true|false|null, "sessiz": true|false|null, "gunes": "istiyor"|"istemiyor"|null, "kat": 1|2|null}
-Kurallar: Bir tercih açıkça belirtilmemişse null yaz. "fark etmez/gerekmez" → null. "priz/şarj" → priz true. "cam kenarı/pencere/manzara" → camKenari true. "sessiz/sakin" → sessiz true. "güneş almayan/gölge/serin" → gunes "istemiyor"; "güneşli/aydınlık" → gunes "istiyor". "zemin/birinci kat" → kat 1, "üst kat/ikinci kat" → kat 2. "sabah/öğleden sonra" gibi zaman ifadeleri filtre değildir. Başka alan ekleme, masa kodu yazma.`;
-
-// ---------------------------------------------------------------------------
-// Puanlama
-// ---------------------------------------------------------------------------
-
-function aktifAgirlikToplami(f) {
-  let toplam = 0;
-  for (const k of Object.keys(AGIRLIK)) if (f[k] !== null) toplam += AGIRLIK[k];
-  return toplam;
-}
-
-function konforSayisi(t) {
-  return (t.priz === true ? 1 : 0) + (t.sessizBolge === true ? 1 : 0) + (t.camKenari === true ? 1 : 0);
-}
-
-function masaPuani(t, f, saat) {
-  const maks = aktifAgirlikToplami(f);
-  if (maks === 0) return 60 + 10 * konforSayisi(t); // tercih yok: konfor özelliklerine göre 60–90
-  const esles = (kosul, w) => (kosul ? w : -w);
-  let ham = 0;
-  if (f.priz !== null) ham += esles((t.priz === true) === f.priz, AGIRLIK.priz);
-  if (f.camKenari !== null) ham += esles((t.camKenari === true) === f.camKenari, AGIRLIK.camKenari);
-  if (f.sessiz !== null) ham += esles((t.sessizBolge === true) === f.sessiz, AGIRLIK.sessiz);
-  if (f.gunes !== null) ham += esles(gunesliMi(t, saat) === (f.gunes === 'istiyor'), AGIRLIK.gunes);
-  if (f.kat !== null) ham += esles(Number(t.kat) === f.kat, AGIRLIK.kat);
-  return clampInt(50 + (50 * ham) / maks, 0, 100);
-}
-
-function tekliOneriler(bos, puanlar) {
-  return [...bos]
-    .sort((a, b) =>
-      puanlar.get(b.id) - puanlar.get(a.id) ||
-      konforSayisi(b) - konforSayisi(a) ||
-      idSirala(a.id, b.id))
-    .slice(0, MAX_ONERI)
-    .map((t) => ({ masalar: [t], puan: puanlar.get(t.id) }));
-}
-
-function ikiliMesafeToplami(uyeler) {
-  let s = 0;
-  for (let i = 0; i < uyeler.length; i++)
-    for (let j = i + 1; j < uyeler.length; j++) s += mesafe(uyeler[i], uyeler[j]);
-  return s;
-}
-
-/** Her masayı tohum alıp açgözlü şekilde kümeye en az mesafe katan N−1 masayı ekler. */
-function grupOneriler(bos, puanlar, n) {
-  const katlar = new Map();
-  for (const t of bos) {
-    const k = String(t.kat);
-    if (!katlar.has(k)) katlar.set(k, []);
-    katlar.get(k).push(t);
-  }
-  const adaylar = new Map();
-  for (const masalar of katlar.values()) {
-    if (masalar.length < n) continue;
-    for (const tohum of masalar) {
-      const kume = [tohum];
-      while (kume.length < n) {
-        let enIyi = null;
-        let enIyiEk = Infinity;
-        for (const m of masalar) {
-          if (kume.includes(m)) continue;
-          const ek = kume.reduce((s, u) => s + mesafe(u, m), 0);
-          if (ek < enIyiEk || (ek === enIyiEk && enIyi && puanlar.get(m.id) > puanlar.get(enIyi.id))) {
-            enIyi = m;
-            enIyiEk = ek;
-          }
-        }
-        if (!enIyi) break;
-        kume.push(enIyi);
-      }
-      if (kume.length !== n) continue;
-      kume.sort((a, b) => idSirala(a.id, b.id));
-      const anahtar = kume.map((m) => m.id).join('|');
-      if (adaylar.has(anahtar)) continue;
-      const toplam = ikiliMesafeToplami(kume);
-      const ciftSayisi = (n * (n - 1)) / 2;
-      const ortMesafe = toplam / ciftSayisi;
-      const ortPuan = kume.reduce((s, m) => s + puanlar.get(m.id), 0) / n;
-      const ceza = Math.max(0, ortMesafe - GRUP_MESAFE_TOLERANS) * GRUP_MESAFE_CEZA;
-      adaylar.set(anahtar, { masalar: kume, puan: clampInt(ortPuan - ceza, 0, 100), toplam, ortPuan });
-    }
-  }
-  const sirali = [...adaylar.values()].sort((a, b) =>
-    b.puan - a.puan || b.ortPuan - a.ortPuan || a.toplam - b.toplam || idSirala(a.masalar[0].id, b.masalar[0].id));
-  const secilen = [];
-  const kullanilan = new Set();
-  for (const k of sirali) {
-    if (k.masalar.some((m) => kullanilan.has(m.id))) continue;
-    secilen.push({ masalar: k.masalar, puan: k.puan });
-    k.masalar.forEach((m) => kullanilan.add(m.id));
-    if (secilen.length === MAX_ONERI) break;
-  }
-  return secilen;
+  return validate(f);
 }
 
 // ---------------------------------------------------------------------------
-// "Neden" metinleri
+// 4) "Neden" metni
 // ---------------------------------------------------------------------------
 
-function nedenSablon(oneri, saat, ipucu) {
-  const m = oneri.masalar;
-  const zaman = ipucu ? `${ipucu.ifade} ` : '';
-  if (m.length === 1) {
-    const t = m[0];
-    const parcalar = [];
-    if (t.priz === true) parcalar.push('prizli');
-    if (t.camKenari === true) {
-      const gunes = gunesliMi(t, saat) ? `${zaman}güneş alan` : `${zaman}güneş almayan`;
-      const cephe = CEPHE_AD[t.cephe];
-      parcalar.push(cephe && t.cephe !== 'ic' ? `${gunes} ${cephe} cephesinde cam kenarında` : `${gunes} cam kenarında`);
-    } else {
-      parcalar.push(`${zaman}güneş almayan iç bölgede`);
-    }
-    if (t.sessizBolge === true) parcalar.push('sessiz bölgede');
-    parcalar.push(`${t.kat}. katta`);
-    const s = parcalar.join(', ');
-    return kisalt(s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1) + '.', NEDEN_MAX);
-  }
-  const n = m.length;
-  const priz = m.filter((t) => t.priz === true).length;
-  const sessiz = m.filter((t) => t.sessizBolge === true).length;
-  const gunesli = m.filter((t) => gunesliMi(t, saat)).length;
-  const parcalar = [`${n} masa birbirine yakın, ${m[0].kat}. katta`];
-  if (priz === n) parcalar.push('hepsi prizli');
-  else if (priz > 0) parcalar.push(`${priz} tanesi prizli`);
-  if (sessiz === n) parcalar.push('sessiz bölgede');
-  if (gunesli === 0) parcalar.push(`${zaman}güneş almıyor`);
-  else if (gunesli === n) parcalar.push(`${zaman}güneş alıyor`);
-  return kisalt(parcalar.join(', ') + '.', NEDEN_MAX);
+const GEVSETME_IFADE = {
+  priz: ['prizli masalarda', 'prizsiz masalarda'],
+  camKenari: ['cam kenarında', 'cam kenarı dışında'],
+  sessiz: ['sessiz bölgede', 'sessiz bölge dışında'],
+  gunesAlmayan: ['güneş almayan yerlerde', 'güneş alan yerlerde'],
+};
+
+function masaOzellik(t, saat) {
+  const p = [t.priz === true ? 'prizli' : 'prizsiz'];
+  if (t.camKenari === true) p.push(t.cephe && t.cephe !== 'ic' ? `${CEPHE_AD[t.cephe] || t.cephe} cephesinde cam kenarında` : 'cam kenarında');
+  else p.push('iç bölgede');
+  if (t.sessizBolge === true) p.push('sessiz bölgede');
+  p.push(gunesliMi(t, saat) ? 'şu an güneş alıyor' : 'şu an güneş almıyor');
+  p.push(`${t.kat}. katta`);
+  return p.join(', ');
 }
 
-const NEDEN_SYSTEM = `Sen bir üniversite kütüphanesi asistanısın. Algoritmanın seçtiği masa önerilerinin her biri için öğrenciye "neden bu masa" diye kısa, samimi, tek bir Türkçe cümle yaz (en fazla 120 karakter).
-Sadece verilen özellikleri kullan; özellik uydurma, masa kodu yazma veya değiştirme. Çıktı SADECE şu JSON: {"nedenler": ["...", "..."]} — dizideki sıra ve eleman sayısı önerilerle birebir aynı olmalı.`;
+function grupOzellik(masalar, saat) {
+  const n = masalar.length;
+  const p = [`yan yana ${n} masa, ${masalar[0].kat}. katta`];
+  const priz = masalar.filter((t) => t.priz === true).length;
+  if (priz === n) p.push('hepsi prizli');
+  else if (priz > 0) p.push(`${priz} tanesi prizli`);
+  if (masalar.every((t) => t.sessizBolge === true)) p.push('sessiz bölgede');
+  const gunes = masalar.filter((t) => gunesliMi(t, saat)).length;
+  if (gunes === 0) p.push('şu an güneş almıyor');
+  else if (gunes === n) p.push('şu an güneş alıyor');
+  return p.join(', ');
+}
+
+function nedenSablon({ filtre, oneriler, gevsetildi, byId, saat }) {
+  if (!oneriler.length) {
+    const yer = filtre.kat ? `${filtre.kat}. katta` : 'Şu an';
+    return filtre.kisi > 1
+      ? `${yer} yan yana ${filtre.kisi} boş masa yok. Kişi sayısını azaltmayı${filtre.kat ? ' ya da diğer katı' : ''} deneyebilirsin.`
+      : `${yer} boş masa yok.`;
+  }
+  const parcalar = [];
+  if (gevsetildi.length) {
+    const ifadeler = gevsetildi.map((a) => GEVSETME_IFADE[a]?.[filtre[a] === false ? 1 : 0] || a);
+    const birlesik = ifadeler.length > 1 ? `${ifadeler.slice(0, -1).join(', ')} ve ${ifadeler.at(-1)}` : ifadeler[0];
+    parcalar.push(`${buyukBas(birlesik)} boş yer kalmadı.`);
+  }
+  const ilk = oneriler[0];
+  const masalar = ilk.tableIds.map((id) => byId.get(id)).filter(Boolean);
+  if (masalar.length) {
+    parcalar.push(`${ilk.tableIds.join(', ')}: ${masalar.length > 1 ? grupOzellik(masalar, saat) : masaOzellik(masalar[0], saat)}.`);
+  }
+  return kisalt(parcalar.join(' '), NEDEN_MAX);
+}
+
+const NEDEN_SCHEMA = { type: 'OBJECT', properties: { neden: { type: 'STRING' } }, required: ['neden'] };
+
+const NEDEN_SYSTEM = `Sen bir üniversite kütüphanesi asistanısın. Algoritma öğrenciye masa(lar) önerdi. Öğrenciye neden bu önerilerin seçildiğini anlatan TEK, kısa, samimi bir Türkçe metin yaz (en fazla 200 karakter, 1–2 cümle).
+Sadece verilen özellikleri kullan; özellik uydurma. Sadece verilen masa kodlarını kullan, başka masa kodu yazma.
+"gevsetildi" listesi boş değilse bu tercihlerde boş yer kalmadığını DÜRÜSTÇE söyle (ör. "Cam kenarında boş yer kalmadı; ...").
+Çıktı SADECE şu JSON: {"neden": "..."}`;
 
 const MASA_KODU = /\b[A-Za-z]-\d+\b/g;
+const TERCIH_TR = { priz: 'priz', camKenari: 'cam kenarı', sessiz: 'sessiz bölge', gunesAlmayan: 'güneş almayan' };
 
-async function nedenleriUret(oneriler, metin, saat, ipucu) {
-  const sablonlar = oneriler.map((o) => nedenSablon(o, saat, ipucu));
+async function nedenLLM({ metin, filtre, oneriler, gevsetildi, byId, saat }) {
+  const tr = (liste) => liste.map((a) => (a === 'gunesAlmayan' && filtre[a] === false ? 'güneş alan' : TERCIH_TR[a] || a));
   const girdi = {
-    kullaniciIstegi: String(metin ?? ''),
-    degerlendirmeSaati: `${String(saat).padStart(2, '0')}:00${ipucu ? ` (kullanıcı "${ipucu.ifade}" dedi)` : ''}`,
+    kullaniciMesaji: metin,
+    saat: `${String(saat).padStart(2, '0')}:00`,
+    istenenTercihler: tr(TERCIHLER.filter((k) => filtre[k] !== null)),
+    kisi: filtre.kisi,
+    kat: filtre.kat,
+    gevsetildi: tr(gevsetildi),
     oneriler: oneriler.map((o, i) => ({
       sira: i + 1,
-      masalar: o.masalar.map((t) => ({
-        id: t.id, kat: t.kat, priz: t.priz === true, camKenari: t.camKenari === true,
-        cephe: CEPHE_AD[t.cephe] || t.cephe, sessizBolge: t.sessizBolge === true, gunesli: gunesliMi(t, saat),
+      eslesen: tr(o.eslesen),
+      eslesmeyen: tr(o.eslesmeyen),
+      masalar: o.tableIds.map((id) => byId.get(id)).filter(Boolean).map((t) => ({
+        kod: t.id, kat: t.kat, priz: t.priz === true, camKenari: t.camKenari === true,
+        cephe: CEPHE_AD[t.cephe] || t.cephe, sessizBolge: t.sessizBolge === true, suAnGunesli: gunesliMi(t, saat),
       })),
     })),
   };
-  const cevap = await callGemini(NEDEN_SYSTEM, JSON.stringify(girdi));
-  const liste = Array.isArray(cevap?.nedenler) ? cevap.nedenler : null;
-  if (!liste || liste.length !== oneriler.length) return sablonlar;
-  return liste.map((n, i) => {
-    if (typeof n !== 'string' || !n.trim()) return sablonlar[i];
-    const izinli = new Set(oneriler[i].masalar.map((t) => String(t.id).toUpperCase()));
-    const kodlar = n.match(MASA_KODU) || [];
-    if (kodlar.some((k) => !izinli.has(k.toUpperCase()))) return sablonlar[i]; // uydurma masa kodu
-    return kisalt(n, NEDEN_MAX);
-  });
+  const cevap = await callGemini(NEDEN_SYSTEM, JSON.stringify(girdi), { responseSchema: NEDEN_SCHEMA, temperature: 0.4 });
+  const n = typeof cevap?.neden === 'string' ? cevap.neden.trim() : '';
+  if (!n) return null;
+  const izinli = new Set(oneriler.flatMap((o) => o.tableIds.map((id) => String(id).toUpperCase())));
+  if ((n.match(MASA_KODU) || []).some((k) => !izinli.has(k.toUpperCase()))) return null; // uydurma masa kodu
+  if (gevsetildi.length && !/kalmad|yok|bulunamad|bulamad|dolu|gevşet|yerine/i.test(n)) return null; // gevşetmeyi söylemedi
+  return kisalt(n, NEDEN_MAX);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,55 +277,36 @@ async function nedenleriUret(oneriler, metin, saat, ipucu) {
 // ---------------------------------------------------------------------------
 
 export async function recommendTables(girdi) {
-  let filtre = bosFiltre();
+  let filtre = { ...BOS_FILTRE };
   try {
-    const { metin, kisiSayisi, tables, now } = girdi && typeof girdi === 'object' ? girdi : {};
-    const metinStr = typeof metin === 'string' ? metin : '';
-    let n = Number.parseInt(kisiSayisi, 10);
-    if (!Number.isFinite(n) || n < 1) n = 1;
-    if (n > 4) n = 4;
+    const { metin, oncekiFiltre, tables, now } = girdi && typeof girdi === 'object' ? girdi : {};
+    const metinStr = typeof metin === 'string' ? metin.trim() : '';
+    const onceki = validate(oncekiFiltre);
+    const liste = Array.isArray(tables) ? tables : [];
+    const nowMs = Number.isFinite(Number(now)) && now !== null ? Number(now) : Date.now();
+    const saat = new Date(nowMs).getHours();
 
-    // 1) Filtre çıkarımı (LLM → doğrula; başarısızsa anahtar kelime)
-    let llmCalisiyor = Boolean(process.env.GEMINI_API_KEY);
-    if (metinStr.trim()) {
-      const llm = llmCalisiyor ? await callGemini(FILTRE_SYSTEM, metinStr) : null;
-      if (llm) filtre = filtreDogrula(llm);
-      else {
-        llmCalisiyor = false; // ilk çağrı başarısızsa ikinci çağrıyı deneme
-        filtre = filtreYedek(metinStr);
-      }
-    } else {
-      llmCalisiyor = false; // boş metin: hızlı yol (ör. kapı QR'ı), sadece şablon neden
+    // 1–2) Filtre: LLM (her zaman validate) → başarısızsa anahtar kelime yedeği
+    let llmCalisiyor = false;
+    if (!metinStr) filtre = onceki;
+    else {
+      const llm = process.env.GEMINI_API_KEY ? await filtreLLM(metinStr, onceki) : null;
+      if (llm) { filtre = llm; llmCalisiyor = true; }
+      else filtre = filtreYedek(metinStr, onceki);
     }
 
-    // 2) Güneş saati: metindeki zaman ifadesi > simülasyon saati
-    const ipucu = saatIpucu(metinStr);
-    const nowMs = Number.isFinite(Number(now)) ? Number(now) : Date.now();
-    const saat = ipucu ? ipucu.saat : new Date(nowMs).getHours();
+    // 3) Masa seçimi: her zaman algoritma
+    const { oneriler, gevsetildi } = rankTables({ tables: liste, filtre, now: nowMs });
 
-    // 3) Puanlama (sadece boş masalar)
-    const bos = (Array.isArray(tables) ? tables : []).filter((t) => t && t.id != null && t.durum === 'bos');
-    if (bos.length < n) return { filtre, oneriler: [] };
-    const puanlar = new Map(bos.map((t) => [t.id, masaPuani(t, filtre, saat)]));
-    const secilen = n === 1 ? tekliOneriler(bos, puanlar) : grupOneriler(bos, puanlar, n);
-    if (secilen.length === 0) return { filtre, oneriler: [] };
+    // 4) Neden (filtre çağrısı başarısızsa LLM denenmez)
+    const byId = new Map(liste.filter((t) => t && t.id != null).map((t) => [t.id, t]));
+    const baglam = { metin: metinStr, filtre, oneriler, gevsetildi, byId, saat };
+    const neden = (llmCalisiyor && oneriler.length ? await nedenLLM(baglam) : null) || nedenSablon(baglam);
 
-    // 4) Neden metinleri
-    const nedenler = llmCalisiyor
-      ? await nedenleriUret(secilen, metinStr, saat, ipucu)
-      : secilen.map((o) => nedenSablon(o, saat, ipucu));
-
-    return {
-      filtre,
-      oneriler: secilen.map((o, i) => ({
-        tableIds: o.masalar.map((t) => t.id),
-        puan: o.puan,
-        neden: nedenler[i],
-      })),
-    };
+    return { filtre, query: toQuery(filtre), oneriler, neden, gevsetildi };
   } catch (err) {
     console.warn(`[ai] recommendTables beklenmeyen hata: ${err?.message}`);
-    return { filtre, oneriler: [] };
+    return { filtre, query: toQuery(filtre), oneriler: [], neden: 'Şu an öneri üretilemedi.', gevsetildi: [] };
   }
 }
 

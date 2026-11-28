@@ -233,3 +233,31 @@ dialog.sheet[open] { animation: sheet-gir .28s cubic-bezier(.2, .8, .2, 1); }
 .bildirim.t-hala_burada .bildirim-tur { color: #0F766E; }
 .bildirim.t-masa_bosaldi .bildirim-tur { color: #15803D; }
 .bos-durum .btn { margin-top: 16px; }
+
+/* ---------- Öneri hattı (13:25): aktif filtre çipleri, eşleşme listesi, gevşetme notu ---------- */
+.son-istek { font-size: 13px; color: rgba(255,255,255,.85); margin-top: -4px; overflow-wrap: anywhere; }
+.aktif-filtre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aktif-filtre[hidden] { display: none; }
+.aktif-baslik { font-size: 14px; font-weight: 700; color: var(--yazi-soluk); }
+.filtre-cip {
+  min-height: 44px; padding: 0 8px 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--lacivert); background: #EEF2FF; color: var(--lacivert);
+  font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 6px;
+  touch-action: manipulation;
+}
+.filtre-cip:hover { background: #E0E7FF; }
+.cip-x {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--lacivert); color: #fff; font-size: 12px; line-height: 1;
+}
+.eslesme { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; font-weight: 700; }
+.eslesme li { display: inline-flex; align-items: center; gap: 4px; }
+.eslesme .var { color: #15803D; }
+.eslesme .yok { color: var(--yazi-soluk); }
+.eslesme .isaret { font-weight: 800; }
+.gevsetme-not {
+  background: #FEF9C3; color: #854D0E; border: 1px solid #FDE047; border-radius: var(--radius-sm);
+  padding: 10px 12px; font-size: 14px; line-height: 1.4;
+}
+.neden-masa.kucuk-baslik { font-size: 22px; }
+.cip-puan { font-size: 12px; font-weight: 700; opacity: .8; }

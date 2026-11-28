@@ -7,12 +7,17 @@ import { fileURLToPath } from 'node:url';
 import { now, skip, resetClock } from './clock.js';
 import { db, resetData } from './data.js';
 import * as rules from './rules.js';
+import { BOS_FILTRE, parseQuery, toQuery, sorguVarMi, validate } from './filters.js';
+import { rankTables } from './ranking.js';
 
 let ai;
 try { ai = await import('./ai.js'); } catch (e) {
   console.warn('ai.js yüklenemedi, geçici stub kullanılıyor:', e.message);
   ai = {
-    recommendTables: async () => ({ filtre: {}, oneriler: [] }),
+    recommendTables: async ({ oncekiFiltre, tables, now: t }) => {
+      const filtre = validate(oncekiFiltre);
+      return { filtre, query: toQuery(filtre), ...rankTables({ tables, filtre, now: t }), neden: '' };
+    },
     analyzeComplaint: async (m) => ({ kategori: 'diger', ciddiyet: 1, ozet: String(m).slice(0, 80) }),
   };
 }
@@ -39,13 +44,14 @@ function kimlik(req) {
 }
 const govde = (req) => (req.body && typeof req.body === 'object' ? req.body : {});
 
-async function oneriAl(metin, kisiSayisi) {
+async function oneriAl(metin, oncekiFiltre) {
   const tables = rules.masalariHesapla();
   try {
-    return await ai.recommendTables({ metin, kisiSayisi, tables, now: now() });
+    return await ai.recommendTables({ metin, oncekiFiltre, tables, now: now() });
   } catch (e) {
     console.error('recommendTables hatası:', e);
-    return { filtre: {}, oneriler: [] };
+    const filtre = validate(oncekiFiltre);
+    return { filtre, query: toQuery(filtre), ...rankTables({ tables, filtre, now: now() }), neden: '' };
   }
 }
 
@@ -65,7 +71,14 @@ app.get('/api/me', (req, res) => {
 
 app.get('/api/tables', (req, res) => {
   const tables = rules.masalariHesapla();
-  res.json({ tables, doluluk: rules.doluluk(tables), simdi: new Date(now()).toISOString() });
+  const t = now();
+  const temel = { tables, doluluk: rules.doluluk(tables), simdi: new Date(t).toISOString() };
+  if (!sorguVarMi(req.query)) {
+    return res.json({ ...temel, filtre: { ...BOS_FILTRE }, query: '', oneriler: [], gevsetildi: [] });
+  }
+  const filtre = parseQuery(req.query);
+  const { oneriler, gevsetildi } = rankTables({ tables, filtre, now: t });
+  res.json({ ...temel, filtre, query: toQuery(filtre), oneriler, gevsetildi });
 });
 
 app.post('/api/reservations', (req, res) => {
@@ -86,7 +99,7 @@ app.post('/api/scan/entrance', async (req, res) => {
   const s = rules.kapiGiris(u, { lat, lng });
   const cevap = { session: rules.sessionDTO(s) };
   if (s.durum === 'iceride' && !s.tableId) {
-    cevap.oneriler = (await oneriAl('', 1)).oneriler || [];
+    cevap.oneriler = rankTables({ tables: rules.masalariHesapla(), filtre: BOS_FILTRE, now: now() }).oneriler;
   }
   res.json(cevap);
 });
@@ -136,12 +149,25 @@ app.post('/api/complaints', async (req, res) => {
 
 app.post('/api/ai/recommend', async (req, res) => {
   kimlik(req);
-  const { metin = '', kisiSayisi = 1 } = govde(req);
-  const k = Number(kisiSayisi);
-  if (!Number.isInteger(k) || k < 1 || k > rules.GRUP_MAKS) throw new HttpError(400, `kisiSayisi 1–${rules.GRUP_MAKS} arası bir tamsayı olmalı.`);
+  const { metin = '', oncekiFiltre = null, kisiSayisi } = govde(req);
   if (typeof metin !== 'string') throw new HttpError(400, 'metin bir yazı olmalı.');
-  const sonuc = await oneriAl(metin, k);
-  res.json({ filtre: sonuc.filtre ?? {}, oneriler: sonuc.oneriler ?? [] });
+  if (oncekiFiltre !== null && typeof oncekiFiltre !== 'object') throw new HttpError(400, 'oncekiFiltre bir nesne olmalı.');
+  const onceki = { ...(oncekiFiltre || {}) };
+  // Geriye uyum: eski istemciler kisiSayisi gönderir
+  if (kisiSayisi !== undefined && onceki.kisi == null) {
+    const k = Number(kisiSayisi);
+    if (!Number.isInteger(k) || k < 1 || k > rules.GRUP_MAKS) throw new HttpError(400, `kisiSayisi 1–${rules.GRUP_MAKS} arası bir tamsayı olmalı.`);
+    onceki.kisi = k;
+  }
+  const sonuc = await oneriAl(metin, onceki);
+  const filtre = validate(sonuc.filtre);
+  res.json({
+    filtre,
+    query: toQuery(filtre),
+    oneriler: Array.isArray(sonuc.oneriler) ? sonuc.oneriler : [],
+    neden: typeof sonuc.neden === 'string' ? sonuc.neden : '',
+    gevsetildi: Array.isArray(sonuc.gevsetildi) ? sonuc.gevsetildi : [],
+  });
 });
 
 app.get('/api/notifications', (req, res) => {
@@ -197,6 +223,10 @@ app.use((err, req, res, next) => {
 });
 
 // --- Frontend (statik dosyalar) ---
+// Filtre şeması tek kaynak: backend/filters.js tarayıcıya /filters.js olarak sunulur.
+app.get('/filters.js', (req, res) => {
+  res.type('application/javascript').sendFile(path.join(__dirname, 'filters.js'));
+});
 app.use(express.static(path.join(__dirname, '..', 'frontend')));
 
 // Kural motoru ayrıca 5 sn'de bir çalışır.

@@ -41,14 +41,15 @@
         <label class="ai-baslik" id="ai-baslik" for="ai-metin">Nasıl bir yer arıyorsun?</label>
         <div class="ai-satir">
           <input type="search" id="ai-metin" enterkeyhint="search" autocomplete="off"
-                 placeholder="ör. öğleden sonra, sessiz, prizli">
+                 placeholder="ör. telefonum bitiyor, gözüm kamaşmasın">
           <button type="submit" class="ai-gonder" id="ai-btn">Öner</button>
         </div>
+        <p class="son-istek" id="son-istek" hidden></p>
         <div class="etiketler" id="etiketler" role="group" aria-label="Hızlı etiketler: dokununca hemen öneri gelir">
           <button type="button" class="etiket" data-etiket="priz" aria-pressed="false"><span aria-hidden="true">🔌</span> Prizli</button>
-          <button type="button" class="etiket" data-etiket="cam" aria-pressed="false"><span aria-hidden="true">🪟</span> Cam kenarı</button>
+          <button type="button" class="etiket" data-etiket="camKenari" aria-pressed="false"><span aria-hidden="true">🪟</span> Cam kenarı</button>
           <button type="button" class="etiket" data-etiket="sessiz" aria-pressed="false"><span aria-hidden="true">🤫</span> Sessiz</button>
-          <button type="button" class="etiket" data-etiket="gunes" aria-pressed="false"><span aria-hidden="true">🌥️</span> Güneş almayan</button>
+          <button type="button" class="etiket" data-etiket="gunesAlmayan" aria-pressed="false"><span aria-hidden="true">🌥️</span> Güneş almayan</button>
           <button type="button" class="etiket" data-etiket="grup" aria-pressed="false" aria-controls="grup-secim"><span aria-hidden="true">👥</span> Grup</button>
         </div>
         <div class="grup-secim" id="grup-secim" hidden>
@@ -60,6 +61,8 @@
           </div>
         </div>
       </form>
+
+      <div class="aktif-filtre" id="aktif-filtre" role="group" aria-label="Aktif filtreler" hidden></div>
 
       <div id="ai-sonuc" aria-live="polite"></div>
 

@@ -1,5 +1,6 @@
 // YerVar — QR hedef sayfası: scan.html?type=entrance|table|exit&id=...
 import { api, h, saatYaz, skorRozeti, kullaniciId, kullaniciCikis, kullaniciListesiCiz } from './api.js';
+import { ozellikMetni } from './kroki.js';
 
 const ekran = document.getElementById('ekran');
 const p = new URLSearchParams(location.search);
@@ -85,9 +86,13 @@ async function kapi() {
       sonuc(true, 'Kapı girişi onaylandı', `Masan <b>${h(s.tableId)}</b>. ${saatYaz(s.sonGecerlilik) ? `${h(saatYaz(s.sonGecerlilik))}'e kadar` : '10 dk içinde'} masa QR'ını okut.`);
     } else {
       const o = c.oneriler || [];
+      // Öneriler artık "neden" taşımaz: masa özelliklerini GET /api/tables'tan yazıyla göster
+      let masalar = [];
+      if (o.length) { try { masalar = (await api('GET', '/api/tables')).tables || []; } catch { /* özelliksiz göster */ } }
+      const ozellik = (x) => x.tableIds.map((id) => masalar.find((t) => t.id === id)).filter(Boolean).map(ozellikMetni).join(' / ');
       const liste = o.length ? `<div class="ai-sonuc" style="text-align:left"><p class="kart-baslik">Senin için boş masalar</p>${o.map((x) => `
         <div class="oneri-kart"><div class="oneri-ust">${x.tableIds.map((id) => `<span class="masa-cip">${h(id)}</span>`).join('')}<span class="puan">Uygunluk %${h(x.puan)}</span></div>
-        <p class="oneri-neden">${h(x.neden)}</p></div>`).join('')}</div>` : '';
+        ${ozellik(x) ? `<p class="oneri-neden">${h(ozellik(x))}</p>` : ''}</div>`).join('')}</div>` : '';
       sonuc(true, 'Hoş geldin!', 'Rezervasyonun yok; boş bir masaya otur ve masadaki QR\'ı okut.', liste);
     }
   } catch (e) { hata(e); }
