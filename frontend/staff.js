@@ -114,8 +114,8 @@ function akisCiz() {
       <span class="bildirim-zaman">${h(saatYaz(b.zaman))} · ${h(goreliZaman(b.zaman))}${b.cozuldu ? ' · çözüldü' : ''}</span>
       ${b.cozuldu ? '' : `<div class="bildirim-eylem">
         <button type="button" class="btn ikincil" data-id="${h(b.id)}" data-aksiyon="kontrol_edildi">Kontrol edildi</button>
-        <button type="button" class="btn tehlike" data-id="${h(b.id)}" data-aksiyon="masa_bosalt">Masayı boşalt</button>
-        <button type="button" class="btn ikincil" data-id="${h(b.id)}" data-aksiyon="asilsiz">Asılsız</button>
+        ${b.tur === 'masa_bosaldi' || b.tur === 'otomatik_cikis' ? '' : `<button type="button" class="btn tehlike" data-id="${h(b.id)}" data-aksiyon="masa_bosalt">Masayı boşalt</button>`}
+        ${b.tur === 'kontrol' ? `<button type="button" class="btn ikincil" data-id="${h(b.id)}" data-aksiyon="asilsiz">Asılsız</button>` : ''}
       </div>`}
     </li>`).join('')
     : '<li class="bos-durum soluk">Şu an bildirim yok. Her şey yolunda.</li>';
