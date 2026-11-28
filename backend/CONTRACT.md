@@ -86,7 +86,12 @@ export async function analyzeComplaint(metin)
 - `User` ek alan: `seviye: "normal"|"kisitli"|"rezervasyonsuz"|"yasakli"` (skor bandı).
 - `Session` ek alanlar: `grupMasalari: string[]` (grup rezervasyonunda diğer masalar, yoksa `[]`), `halaBuradaSoruldu: ISO|null`, `uzatildi: boolean`.
 - `Session.sonGecerlilik` = mevcut durumun son anı: `rezerve` → kapı QR son anı; `iceride` → masa QR son anı; `oturuyor` → `oturumBitis`; `molada` → `molaBitis + 10 dk` (sonra masa boşalır); `cikti` → çıkış + 20 dk.
-- `Table` ek alan: `kullaniciAd: string|null` (görevli paneli için).
+- `Table` ek alanlar: `kullaniciAd: string|null` (görevli paneli için), `esyaliBos: boolean` — masada kimse yok ama eşya duruyor: `durum === "supheli"`, veya mola süresi aşılmış (`now > molaBitis`), veya oturum `cikti` durumunda. Session `cikti` iken masa `durum: "molada"` görünür.
+- **`GET /api/stats`** (başlıksız) → `{ kurtarilanMasaSaat: number (1 ondalık), yananRezervasyon: number, otomatikBosaltma: number, aktifUyari: number }`. Sayaçlar sunucu başlangıcından / reset'ten beri ("bugün"):
+  - `yananRezervasyon`: yanan rezervasyon sayısı.
+  - `otomatikBosaltma`: sistemin kendiliğinden boşalttığı masa sayısı (masa QR'ı okutulmadı, mola aşımı +10 dk, molasız çıkıştan 20 dk dönmeme, görevli "masa_bosalt").
+  - `kurtarilanMasaSaat`: her yanma/otomatik boşaltmada masanın **geri kazanılan süresi** eklenir = `max(0, oturumBitis − boşaltma anı)`; `oturumBitis` yoksa (rezerve/iceride) kullanıcının seviyesine göre maks oturum süresi (3 veya 2 saat). Grup rezervasyonunda her masa ayrı sayılır. Saat cinsinden toplam.
+  - `aktifUyari`: çözülmemiş (`cozuldu === false`) görevli bildirimi sayısı.
 - `Notification` ek alanlar: `tableId: string|null`, `cozuldu: boolean`.
 - `Notification.tur` değerleri: `"bilgi"`, `"mola_hatirlatma"`, `"mola_asim"`, `"hala_burada"`, `"gurultu_uyari"`, `"yandi"`, `"otomatik_cikis"`, `"supheli"`, `"kontrol"`, `"masa_bosaldi"`.
 - Kimlik: `x-user-id` yoksa/bilinmiyorsa kullanıcı gerektiren endpoint'ler 401. `GET /api/users`, `GET /api/tables`, `GET /api/notifications?rol=gorevli`, `/api/staff/*`, `/api/admin/*` başlıksız çalışır.

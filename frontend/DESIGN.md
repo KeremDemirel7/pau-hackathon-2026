@@ -49,6 +49,10 @@ Kaan'ın kararları (12:30). Frontend bu dosyaya birebir uyar. Tüm arayüz meti
 - Güneşli masa: masanın sağ üst köşesinde küçük ☀ işareti (sarı `#FACC15`).
 - Priz: küçük ⚡ ikonu. Sessiz bölge: kroki üzerinde açık lacivert taralı alan (`rgba(30,58,138,0.05)`) + "Sessiz Bölge" etiketi.
 - `supheli` masa: `@keyframes` ile 1 sn'lik opaklık yanıp sönmesi (`prefers-reduced-motion` ise kapalı).
+- **Görünüm anahtarı "Klasik görünüm / YerVar görünümü"** (hem öğrenci haritasında hem görevli panelinde, kat seçicinin yanında hap şeklinde iki seçenekli anahtar; varsayılan YerVar, seçim `localStorage`'da):
+  - **Klasik görünüm** = sistemsiz bir kütüphane böyle görür: `bos` yeşil, diğer her şey (rezerve/dolu/molada/supheli) **kırmızı**. Eşyalı-boş masalar da kırmızı → "yer yok" algısı.
+  - **YerVar görünümü** = normal trafik ışığı renkleri; ek olarak `esyaliBos === true` olan masalar **sarı `--esyali: #EAB308`** + küçük 🎒 ikonu (şüpheli olanlar ayrıca yanıp söner). Lejantta "Eşyalı boş" maddesi görünür.
+  - Anahtarın altında tek satır: "Klasikte X masa dolu görünüyor, aslında Y tanesi eşyalı boş."
 - AI önerisi parlaması: önerilen masalar turkuaz 3px dış halka + hafif nabız animasyonu.
 
 ## Yazı tipi
@@ -95,6 +99,7 @@ Kaan'ın kararları (12:30). Frontend bu dosyaya birebir uyar. Tüm arayüz meti
 - A4'e uygun ızgara: her kart QR + başlık (Kapı / Çıkış / Masa A-1 …). `@media print` ile sekmeler/butonlar gizli, kartlar sayfa bölünmesinde kesilmez.
 
 ### `staff.html` (görevli paneli, masaüstü, ≥1024px)
+- **En üstte büyük değer sayacı** (tam genişlik, lacivert→turkuaz degrade kart, beyaz yazı): "Bugün işgalden kurtarılan" + dev rakam `X masa-saat` (64px/800, tabular-nums, değer artınca kısa sayma animasyonu) + altında küçük üç rakam: "Yanan rezervasyon · Otomatik boşaltma · Aktif uyarı" (`GET /api/stats`, 3 sn'de bir).
 - Üst çubuk: "YerVar · Görevli Paneli", simülasyon saati, **"+10 dk zamanı hızlandır"** (turkuaz) ve **"Sıfırla"** (ikincil, kırmızı kenarlık) butonları.
 - İstatistik şeridi: 4 kart — Doluluk %, Boş, Molada, Şüpheli (şüpheli > 0 ise mor vurgulu).
 - Sol (~65%): büyük canlı kroki, her iki kat yan yana veya kat seçici; masaya tıklayınca oturan kullanıcı/oturum durumu.

@@ -84,7 +84,7 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 - `User`: `{ id, ad, guvenSkoru, cezaBitis: ISO|null, aktifOturum: Session|null }`
 - `Session`: `{ id, userId, tableId, durum: "rezerve"|"iceride"|"oturuyor"|"molada"|"cikti"|"bitti"|"yandi", rezervasyonZamani, sonGecerlilik, molaTuru: "yemek"|"ihtiyac"|null, molaBitis, oturumBitis }`
 - `Notification`: `{ id, userId|null, rol: "ogrenci"|"gorevli", tur, mesaj, zaman, okundu }`
-- **Ek alanlar (ayrıntı `backend/CONTRACT.md`):** `User.seviye`; `Session.grupMasalari`, `Session.halaBuradaSoruldu`, `Session.uzatildi`; `Table.kullaniciAd`; `Notification.tableId`, `Notification.cozuldu`. `GET /api/me` ve `GET /api/tables` cevabında `simdi` (simülasyon saati, ISO); `/api/health` `time` = simülasyon saati.
+- **Ek alanlar (ayrıntı `backend/CONTRACT.md`):** `User.seviye`; `Session.grupMasalari`, `Session.halaBuradaSoruldu`, `Session.uzatildi`; `Table.kullaniciAd`, `Table.esyaliBos`; `Notification.tableId`, `Notification.cozuldu`. `GET /api/me` ve `GET /api/tables` cevabında `simdi` (simülasyon saati, ISO); `/api/health` `time` = simülasyon saati.
 
 | Metot | Yol | İstek (body) | Cevap |
 |---|---|---|---|
@@ -104,6 +104,7 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 | POST | /api/ai/recommend | `{ metin, kisiSayisi }` | `{ filtre, oneriler: [{ tableIds, puan, neden }] }` |
 | GET | /api/notifications | `?rol=gorevli` (yoksa x-user-id'ye göre) | `Notification[]` |
 | POST | /api/staff/notifications/:id/resolve | `{ aksiyon: "kontrol_edildi"|"masa_bosalt"|"asilsiz" }` | `{ ok }` |
+| GET | /api/stats | - | `{ kurtarilanMasaSaat, yananRezervasyon, otomatikBosaltma, aktifUyari }` (görevli paneli değer sayacı) |
 | POST | /api/admin/time-skip | `{ dakika }` | `{ simdi }` |
 | POST | /api/admin/reset | - | `{ ok }` |
 
