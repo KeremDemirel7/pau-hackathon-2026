@@ -450,3 +450,15 @@ dialog::backdrop { background: rgba(15,23,42,.45); overflow: hidden; overscroll-
 .kroki.masali .sessiz-etiket { top: auto; bottom: 2.4%; left: 7%; }
 
 .lejant-renk.sessiz-ornek { background: #E0E7FF; border: 2px solid #A5B4FC; }
+
+/* İleri saatte rezerve: koltuk yeşil (şu an boş) + köşede küçük saat */
+.masa.ileri::after {
+  content: "🕒"; position: absolute; top: -7px; right: -7px; font-size: 12px; line-height: 1;
+  background: #fff; border-radius: 999px; padding: 2px; box-shadow: 0 1px 3px rgba(15,23,42,.25);
+}
+.lejant-renk.ileri-ornek { background: var(--bos); position: relative; }
+.lejant-renk.ileri-ornek::after { content: "🕒"; position: absolute; top: -6px; right: -8px; font-size: 10px; }
+.koltuk-takvim { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.koltuk-takvim li { padding: 6px 10px; border-radius: 8px; }
+.koltuk-takvim li.uygun { background: #DCFCE7; color: #166534; }
+.koltuk-takvim li.dolu { background: #DBEAFE; color: #1E40AF; }

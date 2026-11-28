@@ -77,12 +77,13 @@ export function krokiCiz(el, o) {
   const masaHtml = masalar.map((t) => {
     const sinif = ['masa', masaSinifi(t, { gorunum })];
     if (benim.has(t.id)) sinif.push('benim');
+    if (t.ileriRezerve && t.durum === 'bos') sinif.push('ileri');
     if (!tiklanabilir(t)) sinif.push('kapali');
     if (secili.has(t.id)) sinif.push('secili');
     if (oneri.has(t.id)) sinif.push('oneri');
     const durum = masaEtiketi(t, { gorunum }).toLocaleLowerCase('tr');
     const ozellik = ozellikListesi(t).map((s) => s.toLocaleLowerCase('tr')).join(', ');
-    const etiket = `${t.masaNo != null ? `Masa ${t.masaNo}, koltuk ${t.id}` : t.id}, ${durum}${benim.has(t.id) ? ', senin masan' : ''}${oneri.has(t.id) ? ', yapay zekâ önerisi' : ''}, ${ozellik}`;
+    const etiket = `${t.masaNo != null ? `Masa ${t.masaNo}, koltuk ${t.id}` : t.id}, ${durum}${t.ileriRezerve && t.durum === 'bos' ? ', ileri saatte rezerve' : ''}${benim.has(t.id) ? ', senin masan' : ''}${oneri.has(t.id) ? ', yapay zekâ önerisi' : ''}, ${ozellik}`;
     return `<button type="button" class="${sinif.join(' ')}" style="left:${t.x}%;top:${t.y}%" data-id="${h(t.id)}" aria-label="${h(etiket)}"${
       secili.has(t.id) ? ' aria-pressed="true"' : ''}>${h(t.id)}</button>`;
   }).join('');
@@ -109,6 +110,7 @@ export function lejantCiz(ul, { mod = 'gorevli', gorunum = 'yervar', oneriVar = 
     : [['bos', 'Boş'], ['rezerve', 'Rezerve'], ['dolu', 'Dolu'], ['molada', 'Molada']];
   if (mod === 'ogrenci') ogeler.push(['benim', 'Senin koltuğun (çerçeveli)']);
   if (oneriVar) ogeler.push(['oneri-ornek', 'Yapay zekâ önerisi']);
+  ogeler.push(['ileri-ornek', '🕒 İleri saatte rezerve']);
   ogeler.push(['sessiz-ornek', '🤫 Sessiz bölge (Masa 1–2)']);
   ul.innerHTML = ogeler.map(([s, ad]) => `<li><i class="lejant-renk ${s}" aria-hidden="true"></i>${ad}</li>`).join('');
 }

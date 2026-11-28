@@ -237,21 +237,55 @@ export function notificationDTO(n) {
   return { ...dis, zaman: iso(n.zaman) };
 }
 
+// İleri saatli rezervasyon: başlangıcına REZERVE_ESIK_DK'dan fazla varsa koltuk haritada BOŞ görünür (ileriRezerve: true)
+export const REZERVE_ESIK_DK = 20;
+const ileriMi = (s, t) => s.durum === 'rezerve' && s.baslangic != null && s.baslangic - t > REZERVE_ESIK_DK * DK;
+
+/** Koltuğun aktif rezervasyon/oturum aralıkları (kişi bilgisi yok): [{ bas, bit }] başlangıca göre sıralı */
+export function koltukAraliklari(id) {
+  return db.sessions
+    .filter((s) => aktifMi(s) && masalari(s).includes(id))
+    .map((s) => ({ bas: s.baslangic ?? s.rezervasyonZamani ?? now(), bit: s.oturumBitis ?? (s.baslangic ?? now()) + VARSAYILAN_SURE_SAAT * SAAT }))
+    .sort((a, b) => a.bas - b.bas);
+}
+
+/** [bas, bit) aralığı koltuğun mevcut bir rezervasyonuyla (aradaki 20 dk dahil) çakışıyorsa 409 */
+export function cakismaKontrol(id, bas, bit) {
+  for (const r of koltukAraliklari(id)) {
+    if (bas < r.bit && bit > r.bas - REZERVE_ESIK_DK * DK) {
+      const enGec = r.bas - REZERVE_ESIK_DK * DK;
+      throw hata(409, enGec > bas
+        ? `Bu saat dolu, en geç ${saat(enGec)}'a kadar ayırabilirsin.`
+        : `${id} bu saatte dolu (${saat(r.bas)}–${saat(r.bit)} rezerve).`);
+    }
+  }
+}
+
 export function masalariHesapla(t = now()) {
   const harita = new Map();
-  for (const s of db.sessions) if (aktifMi(s)) for (const id of masalari(s)) harita.set(id, s);
+  const ileri = new Set();
+  for (const s of db.sessions) {
+    if (!aktifMi(s)) continue;
+    for (const id of masalari(s)) {
+      if (ileriMi(s, t)) ileri.add(id);
+      else harita.set(id, s);
+    }
+  }
   return db.tables.map((tb) => {
     const s = harita.get(tb.id);
     let durum = 'bos';
     let esyaliBos = false;
     let kullaniciAd = null;
+    const rezervasyonlar = koltukAraliklari(tb.id).map((r) => ({ baslangic: new Date(r.bas).toISOString(), bitis: new Date(r.bit).toISOString() }));
+    const ekler = { ileriRezerve: !s && ileri.has(tb.id), rezervasyonlar };
+    if (!s) return { ...tb, durum, gunesli: gunesli(tb, t), kullaniciAd, esyaliBos, ...ekler };
     if (s) {
       kullaniciAd = kullanici(s.userId)?.ad ?? null;
       if (s.durum === 'rezerve' || s.durum === 'iceride') durum = 'rezerve';
       else if (s.durum === 'oturuyor') durum = 'dolu';
       else { durum = 'molada'; esyaliBos = t > s.molaBitis; }
     }
-    return { ...tb, durum, gunesli: gunesli(tb, t), kullaniciAd, esyaliBos };
+    return { ...tb, durum, gunesli: gunesli(tb, t), kullaniciAd, esyaliBos, ...ekler };
   });
 }
 
@@ -313,7 +347,8 @@ export function rezervasyonYap(user, { tableIds, tur = 'anlik', baslangic, sureS
   if (mevcut && !masasizGiris) throw hata(409, 'Zaten aktif bir rezervasyonun ya da oturumun var.');
   const tables = masalariHesapla(t);
   for (const id of tableIds) {
-    if (tables.find((x) => x.id === id).durum !== 'bos') throw hata(409, `${id} masası boş değil.`);
+    if (tur === 'anlik' && tables.find((x) => x.id === id).durum !== 'bos') throw hata(409, `${id} masası boş değil.`);
+    cakismaKontrol(id, bas, bas + sure * SAAT);
   }
   if (tur === 'onceden') user.oncedenGunu = gunAnahtari(t);
 
@@ -395,6 +430,7 @@ export function masaOkut(user, tableId) {
   } else {
     const tb = masalariHesapla(t).find((x) => x.id === tableId);
     if (tb.durum !== 'bos') throw hata(409, `${tableId} masası boş değil.`);
+    cakismaKontrol(tableId, t, t + VARSAYILAN_SURE_SAAT * SAAT);
     s.tableId = tableId;
     s.sureSaat = VARSAYILAN_SURE_SAAT;
     s.oturumBitis = t + VARSAYILAN_SURE_SAAT * SAAT;

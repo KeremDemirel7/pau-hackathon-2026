@@ -508,18 +508,53 @@ function secimHtml(ids) {
   const masalar = ids.map(masaBul).filter(Boolean);
   if (!masalar.length) return '<p>Masa bulunamadı.</p>';
   const engel = rezervEngel();
-  const dolu = masalar.find((t) => t.durum !== 'bos');
-  const not = engel || (dolu ? `${dolu.id} şu an dolu.` : '');
   const oncedenOk = (D.user?.guvenSkoru ?? 0) >= 80;
   const f = D.rez;
   const slotlar = f.tur === 'onceden' ? saatSecenekleri() : [];
   if (f.tur === 'onceden' && !slotlar.some((x) => x.toISOString() === f.baslangic)) f.baslangic = slotlar[0]?.toISOString() || '';
+  const dolu = f.tur === 'anlik' ? masalar.find((t) => t.durum !== 'bos') : null;
+  // Seçilen saat + süre, koltuğun mevcut rezervasyonuyla (aradaki 20 dk dahil) çakışıyor mu?
+  const bas = f.tur === 'onceden' ? Date.parse(f.baslangic) : simdi();
+  const bit = bas + f.sureSaat * 3600000;
+  let cakisma = '';
+  if (Number.isFinite(bas)) {
+    for (const t of masalar) {
+      for (const r of t.rezervasyonlar || []) {
+        const rb = Date.parse(r.baslangic); const re = Date.parse(r.bitis);
+        if (bas < re && bit > rb - 20 * 60000) {
+          const enGec = rb - 20 * 60000;
+          cakisma = enGec > bas ? `Bu saat dolu, en geç ${hhmm(new Date(enGec))}'a kadar ayırabilirsin.` : `${t.id} bu saatte dolu (${hhmm(new Date(rb))}–${hhmm(new Date(re))} rezerve).`;
+          break;
+        }
+      }
+      if (cakisma) break;
+    }
+  }
+  const not = engel || (dolu ? `${dolu.id} şu an dolu.` : '') || cakisma;
+  // Koltuğun bugünkü takvimi: "Rezerve: 23:00–24:00" ve "Uygun: şimdi – 22:40" (kişi bilgisi yok)
+  const takvimHtml = masalar.length === 1 ? (() => {
+    const t0 = simdi();
+    const gunSonu = new Date(t0); gunSonu.setHours(24, 0, 0, 0);
+    const rez = (masalar[0].rezervasyonlar || []).map((r) => ({ b: Date.parse(r.baslangic), e: Date.parse(r.bitis) }))
+      .filter((r) => r.e > t0 && r.b < gunSonu.getTime()).sort((a, b) => a.b - b.b);
+    const satir = [];
+    let imlec = t0;
+    for (const r of rez) {
+      const uygunSon = r.b - 20 * 60000;
+      if (uygunSon - imlec >= 30 * 60000) satir.push(`<li class="uygun">Uygun: ${imlec === t0 ? 'şimdi' : hhmm(new Date(imlec))} – ${hhmm(new Date(uygunSon))}</li>`);
+      satir.push(`<li class="dolu">Rezerve: ${hhmm(new Date(Math.max(r.b, t0)))}–${r.e >= gunSonu.getTime() ? '24:00' : hhmm(new Date(r.e))}</li>`);
+      imlec = Math.max(imlec, r.e);
+    }
+    if (gunSonu.getTime() - imlec >= 30 * 60000) satir.push(`<li class="uygun">Uygun: ${imlec === t0 ? 'şimdi' : hhmm(new Date(imlec))} – 24:00</li>`);
+    return `<div class="alan"><span>Bugün bu koltuk</span><ul class="koltuk-takvim">${satir.join('')}</ul></div>`;
+  })() : '';
   return `
     <p class="sheet-ust">A Blok${ids.length > 1 ? ` · ${ids.length} kişilik grup` : ''}</p>
     <h2 class="sheet-baslik" id="masa-baslik">${h(masaAdi(ids))}</h2>
     ${masalar.length === 1
     ? `<p class="ozellik-metin">${h(ozellikMetni(masalar[0]))}</p>`
     : `<ul class="grup-liste">${masalar.map((t) => `<li><b>${h(t.id)}</b><span>${h(ozellikMetni(t))}</span></li>`).join('')}</ul>`}
+    ${takvimHtml}
     <div class="alan"><span id="rez-tur-et">Rezervasyon türü</span>
       <div class="segment rez-segment" role="group" aria-labelledby="rez-tur-et">
         <button type="button" data-rez-tur="anlik" aria-pressed="${f.tur === 'anlik'}">Şimdi (anlık)</button>
