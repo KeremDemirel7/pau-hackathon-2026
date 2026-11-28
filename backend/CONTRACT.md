@@ -10,7 +10,9 @@ CLAUDE.md'deki HTTP API sözleşmesini tamamlar. Paralel çalışan ajanlar çak
 | `backend/data.js` | Ajan A | Örnek veri + bellek içi durum + `resetData()` |
 | `backend/rules.js` | Ajan A | Tüm sabitler + kural motoru |
 | `backend/clock.js` | Ajan A | `now()`, `skip(dakika)`, `resetClock()` |
-| `backend/ai.js`, `backend/ai.test.js` | Ajan C | Sadece aşağıdaki iki fonksiyon |
+| `backend/filters.js` | Orkestratör | Filtre şeması tek kaynak (backend + frontend `/filters.js`) |
+| `backend/ranking.js` | Backend ajanı | Eleme + puanlama + gruplama + gevşetme (saf, deterministik) |
+| `backend/ai.js`, `backend/ai.test.js` | Backend ajanı | `recommendTables` + `analyzeComplaint` |
 | `frontend/kroki.js`, `frontend/style.css`, `frontend/api.js` | Orkestratör | Ortak katman (13:05 sadeleştirmeden beri dondurulmuş; değişiklik orkestratörden) |
 | `frontend/index.html`, `frontend/app.js`, `frontend/ogrenci.css` | Ajan 1 | Öğrenci uygulaması |
 | `frontend/staff.html`, `frontend/staff.js`, `frontend/staff.css` | Ajan 2 | Görevli paneli |
@@ -69,6 +71,36 @@ export async function analyzeComplaint(metin)
 - Anahtar yoksa, HTTP hatası, zaman aşımı veya geçersiz JSON olursa **kural tabanlı yedek** (anahtar kelime eşleme) — fonksiyonlar **asla throw etmez**, her zaman geçerli şekil döner.
 - Çıktı doğrulaması: LLM'den gelen kategori/ciddiyet/filtre değerleri izinli kümede değilse yedeğe düşülür veya düzeltilir; LLM'in uydurduğu masa kodları kabul edilmez (masa seçimini her zaman algoritma yapar, LLM sadece filtre ve `neden` üretir).
 
+## Öneri hattı (13:25 — query string tabanlı)
+
+### filters.js (tek kaynak, saf ESM, tarayıcıda da çalışır)
+- Filtre: `{ priz, camKenari, sessiz, gunesAlmayan: boolean|null; kisi: 1–4 (varsayılan 1); kat: 1|2|null; sure: dakika|null (15–480) }`. `null` = fark etmez. `false` = "olmasın" (ör. `priz:false` prizsiz).
+- **Zorunlu (eler):** masa boş olmalı, `kisi` (kisi>1 → aynı katta yan yana N boş masa), `kat`. **Tercih (puanlar, gerekirse gevşetilir):** `priz, camKenari, sessiz, gunesAlmayan`. `sure` sadece bilgi (eleme/puan yok).
+- Export: `TERCIHLER`, `GEVSETME_SIRASI = ['camKenari','gunesAlmayan','sessiz','priz']`, `ALANLAR`, `BOS_FILTRE`, `validate(x)` (beyaz liste; şemada olmayan alanı atar, tip düzeltir, aralık kırpar; asla throw etmez), `parseQuery(q)` (string | URLSearchParams | req.query nesnesi), `toQuery(f)` (kanonik, `?`'siz; null alanlar ve kisi=1 yazılmaz; `priz=1`/`priz=0`), `sorguVarMi(q)`, `bosMu(f)`, `tercihAdi(alan, deger)`, `etiketler(f)` → `[{alan, metin:"🔌 Prizli"}]`, `alanKaldir(f, alan)`.
+- `server.js` bu dosyayı **`GET /filters.js`** olarak sunar (frontend `import … from './filters.js'`).
+
+### ranking.js (yeni, saf, deterministik)
+- `export function rankTables({ tables, filtre, now }) → { oneriler: [{ tableIds, puan, eslesen, eslesmeyen }], gevsetildi: string[] }`
+  - Sadece `durum === "bos"` masalar; `kat` doluysa o kat; `kisi > 1` → aynı kattaki birbirine en yakın N boş masa kümesi (ikili mesafe toplamı küçük; "yan yana" = kümedeki en uzak ikili ≤ 35 birim).
+  - Tercih eşleşmesi masa bazında: `priz`/`camKenari`/`sessiz(=sessizBolge)` → masanın değeri istenen bool'a eşit mi; `gunesAlmayan:true` → masa **şu an** güneş almıyor (güneş = CONTRACT "Güneş kuralı", `now` saati + cephe), `false` → güneş alıyor. Kümede bir tercih "eşleşti" sayılması için tüm üyeler eşleşmeli.
+  - **Gevşetme:** önce tüm aktif tercihler zorunlu tutulur; tümünü sağlayan aday yoksa `GEVSETME_SIRASI`'na göre sıradaki aktif tercih bırakılır ve `gevsetildi`'ye eklenir; aday bulunana kadar tekrar. Zorunlular (boş/kisi/kat) asla gevşetilmez → yine yoksa `oneriler: []`.
+  - Puan 0–100: aktif tercihlerin eşleşen oranı (tümü eşleşirse 100; aktif tercih yoksa 100); küme için üye ortalaması − mesafe cezası. Eşitlikte konfor özellik sayısı, sonra masa kodu. En fazla 3, örtüşmeyen.
+  - `eslesen` / `eslesmeyen`: tercih alan adları (ör. `["priz","sessiz"]`, `["camKenari"]`).
+
+### HTTP
+- **`GET /api/tables?<query>`** → `{ tables, doluluk, simdi, filtre, query, oneriler, gevsetildi }`. Sorguda şema alanı yoksa (`sorguVarMi` false) `filtre: BOS_FILTRE, query: "", oneriler: [], gevsetildi: []` (eski kullanım bozulmaz). Şema dışı parametreler yok sayılır.
+- **`POST /api/ai/recommend { metin, oncekiFiltre? }`** (x-user-id gerekli) → `{ filtre, query, oneriler, neden, gevsetildi }`. `filtre = validate(LLM çıktısı)`; `query = toQuery(filtre)`; `oneriler/gevsetildi = rankTables(...)` (GET /api/tables?query ile birebir aynı sonuç); `neden`: tek kısa Türkçe metin (≤ 220 karakter).
+- `POST /api/scan/entrance` rezervasyonsuz gelene `oneriler` = `rankTables({ filtre: BOS_FILTRE })` (LLM yok).
+
+### ai.js
+- `export async function recommendTables({ metin, oncekiFiltre, tables, now }) → { filtre, query, oneriler, neden, gevsetildi }` (asla throw etmez).
+  1. **Filtre:** Gemini `generationConfig: { responseMimeType: "application/json", responseSchema: <filters şeması> }`; girdi = kullanıcı metni + `oncekiFiltre` (sohbetle daraltma: "2. katta olsun" → önceki filtre korunur, `kat=2`; açıkça "baştan/sıfırla/yeni arama" derse boş filtreden başla). Çıktı **her zaman** `validate()`'ten geçer. LLM masa id'si ÜRETMEZ (şemada yok).
+  2. **Yedek (anahtar yok/hata/zaman aşımı/bozuk JSON):** `oncekiFiltre` üzerine anahtar kelime eşleme; sadece metinde geçen alanlar değişir. Dolaylı ifadeler dahil: "şarj", "telefonum bitiyor", "laptop" → `priz`; "gözüm kamaşmasın", "güneş vurmasın", "gölge" → `gunesAlmayan`; "pencere", "manzara" → `camKenari`; "sessiz", "sakin", "kafa dinlemek" → `sessiz`; "2 kişiyiz", "arkadaşımla" → `kisi`; "üst kat/2. kat" → `kat`; "2 saat", "90 dakika" → `sure`.
+  3. `rankTables` ile sırala (masa seçimi her zaman algoritma).
+  4. **neden:** Gemini'ye SADECE seçilen masaların özellikleri (`eslesen`, `eslesmeyen`, kat, cephe, güneş) + `gevsetildi` verilir; gevşetme varsa dürüstçe söyler ("Cam kenarında boş yer kalmadı; …"). Öneride olmayan masa kodu geçerse veya hata olursa şablon `neden`. Öneri yoksa neden zorunlu kısıtı açıklar ("2. katta yan yana 3 boş masa yok").
+  5. Her Gemini çağrısı `AbortSignal.timeout(5000)`; ilk çağrı başarısızsa ikincisi denenmez.
+- `analyzeComplaint(metin)` değişmedi.
+
 ## server.js ↔ ai.js
 
 - `server.js` ai.js'i **sadece** `recommendTables` ve `analyzeComplaint` üzerinden kullanır.
@@ -79,7 +111,7 @@ export async function analyzeComplaint(metin)
   catch { ai = { recommendTables: async () => ({ filtre: {}, oneriler: [] }),
                  analyzeComplaint: async (m) => ({ kategori: 'diger', ciddiyet: 1, ozet: String(m).slice(0, 80) }) }; }
   ```
-- Kullanım yerleri: `POST /api/ai/recommend`, `POST /api/scan/entrance` (rezervasyonsuzsa `recommendTables({ metin: '', kisiSayisi: 1, ... })`), `POST /api/complaints`.
+- Kullanım yerleri: `POST /api/ai/recommend` (`recommendTables`), `POST /api/complaints` (`analyzeComplaint`). `GET /api/tables?…` ve `POST /api/scan/entrance` LLM'siz, doğrudan `ranking.rankTables` kullanır.
 
 ## HTTP sözleşmesine eklemeler (CLAUDE.md tablosuna da işlendi)
 

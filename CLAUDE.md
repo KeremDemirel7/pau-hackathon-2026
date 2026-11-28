@@ -48,6 +48,7 @@ Bu dosya, bu repoda çalışan Claude Code ajanına yol gösterir. İki kişilik
 
 ## Yapay zekâ
 
+- **Filtre şeması tek kaynak:** `backend/filters.js` → `{ priz, camKenari, sessiz, gunesAlmayan: bool|null; kisi: 1–4; kat: 1|2|null; sure: dakika|null }` (null = fark etmez) + `parseQuery`, `toQuery`, `validate`. Frontend aynı dosyayı `/filters.js` olarak kullanır. Öneri = query string: hızlı etiketler LLM'siz `GET /api/tables?…` çağırır; sohbet LLM'le filtre üretir, aynı query'ye çevrilir.
 - **Masa önerisi:** Her masanın verisi: `priz`, `camKenari`, `cephe` (dogu/bati/kuzey/guney/ic), `sessizBolge`, `kat`, `x`,`y`. Güneş durumu saat + cepheden hesaplanır (sabah doğu, öğleden sonra batı güneşli). LLM kullanıcının serbest metnini filtre JSON'una çevirir → puanlama algoritması boş masaları sıralar → LLM kısa "neden bu masa" açıklaması yazar.
 - **Grup önerisi (2/3/4):** algoritma birbirine en yakın N boş masa kümesini bulur (mesafe toplamı en küçük), tercihler LLM ile ayrıştırılır.
 - **Şikâyet analizi:** serbest metin → LLM ile `{kategori: ses|telefon|hareket|diger, ciddiyet: 1-3, ozet}`. Görevliye giden bildirimi LLM özetler.
@@ -91,7 +92,7 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 | GET | /api/health | - | `{ ok, time }` |
 | GET | /api/users | - | `User[]` (giriş ekranı için) |
 | GET | /api/me | - | `User` |
-| GET | /api/tables | - | `{ tables: Table[], doluluk: { toplam, bos, oran } }` |
+| GET | /api/tables | sorgu (isteğe bağlı): `?priz=1&camKenari=1&sessiz=1&gunesAlmayan=1&kisi=2&kat=1&sure=120` (şema: `backend/filters.js`) | `{ tables: Table[], doluluk: { toplam, bos, oran }, simdi, filtre, query, oneriler: [{ tableIds, puan, eslesen: string[], eslesmeyen: string[] }], gevsetildi: string[] }` — sorgu yoksa `oneriler: []` |
 | POST | /api/reservations | `{ tableIds: string[] }` (grup için birden fazla; ilk masa isteyen kişinin) | 201 `Session` / 403 ceza / 409 masa dolu |
 | DELETE | /api/reservations/:id | - | `{ ok }` |
 | POST | /api/scan/entrance | `{ lat, lng }` | `{ session, oneriler? }` (rezervasyonsuzsa AI önerileri) |
@@ -101,7 +102,7 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 | POST | /api/session/extend | `{ tur: "mola"|"oturum" }` | `{ session, user }` |
 | POST | /api/session/still-here | - | `Session` |
 | POST | /api/complaints | `{ tableId, metin }` | `{ ok, analiz: { kategori, ciddiyet, ozet } }` |
-| POST | /api/ai/recommend | `{ metin, kisiSayisi }` | `{ filtre, oneriler: [{ tableIds, puan, neden }] }` |
+| POST | /api/ai/recommend | `{ metin, oncekiFiltre? }` | `{ filtre, query, oneriler: [{ tableIds, puan, eslesen, eslesmeyen }], neden, gevsetildi }` |
 | GET | /api/notifications | `?rol=gorevli` (yoksa x-user-id'ye göre) | `Notification[]` |
 | POST | /api/staff/notifications/:id/resolve | `{ aksiyon: "kontrol_edildi"|"masa_bosalt"|"asilsiz" }` | `{ ok }` |
 | GET | /api/stats | - | `{ kurtarilanMasaSaat, yananRezervasyon, otomatikBosaltma, aktifUyari }` (görevli paneli değer sayacı) |
