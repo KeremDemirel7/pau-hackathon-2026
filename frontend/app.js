@@ -680,6 +680,15 @@ function oturumCiz() {
 
   switch (s.durum) {
     case 'rezerve':
+      // İleri saatli rezervasyon (başlangıca > 20 dk): saat aralığını büyük göster, yanma sayacını değil
+      if (s.baslangic && Date.parse(s.baslangic) - t > 20 * 60000) {
+        baslik = 'Rezervasyonun hazır';
+        govde = `<div class="geri-sayim buyuk">${h(saatYaz(s.baslangic))}–${h(saatYaz(s.oturumBitis))}</div>`
+          + `<p class="sayac-not">Bugün · ${h(s.sureSaat || '')} saat · başlamasına <b data-hedef="${h(s.baslangic)}">${sureYaz(Date.parse(s.baslangic) - t)}</b> var</p>`
+          + `<p class="kucuk">${h(saatYaz(s.baslangic))}'dan itibaren 20 dk içinde (en geç <b>${h(saatYaz(s.sonGecerlilik))}</b>) kapı QR'ını okut; okutmazsan rezervasyon yanar ve 5 güven puanı kaybedersin.</p>`
+          + iptal;
+        break;
+      }
       govde = sayac(s.sonGecerlilik, '20 dk içinde kapı QR\'ını okut (rezervasyon başlangıcından itibaren)')
         + '<p class="kucuk">Süre dolarsa rezervasyon yanar ve 5 güven puanı kaybedersin.</p>'
         + (s.baslangic ? `<p class="kucuk">Rezervasyon başlangıcı: <b>${h(saatYaz(s.baslangic))}</b> · ${h(s.sureSaat || '')} saat</p>` : '')
