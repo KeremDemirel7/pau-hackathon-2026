@@ -71,7 +71,7 @@ export function krokiCiz(el, o) {
     const pay = 7;
     const x1 = Math.max(-4, Math.min(...sessiz.map((t) => t.x)) - pay);
     const x2 = Math.min(104, Math.max(...sessiz.map((t) => t.x)) + pay);
-    const y1 = Math.max(-4, Math.min(...sessiz.map((t) => t.y)) - pay - 4);
+    const y1 = Math.max(-4, Math.min(...sessiz.map((t) => t.y)) - pay - 9);
     const y2 = Math.min(104, Math.max(...sessiz.map((t) => t.y)) + pay);
     sessizHtml = `<div class="sessiz" style="left:${x1}%;top:${y1}%;width:${x2 - x1}%;height:${y2 - y1}%"><span>🤫 Sessiz bölge</span></div>`;
   }

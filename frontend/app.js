@@ -1,11 +1,9 @@
-// YerVar — öğrenci uygulaması (index.html)
+// YerVar — öğrenci uygulaması (index.html). DESIGN.md "13:05 SADELEŞTİRME" bölümüne göre.
 import {
   api, toast, hataGoster, h, saatYaz, simdi, skorBandi, skorRozeti, SEVIYE, sayacBaslat, yoklama,
   kullaniciId, kullaniciCikis, kullaniciListesiCiz, goreliZaman, depo, sureYaz,
 } from './api.js';
-import {
-  krokiCiz, lejantCiz, klasikSatiri, segmentBagla, gorunumAl, gorunumYaz, masaEtiketi, ozellikListesi,
-} from './kroki.js';
+import { krokiCiz, lejantCiz, segmentBagla, ozellikMetni } from './kroki.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -15,15 +13,21 @@ const D = {
   doluluk: null,
   bildirimler: [],
   kat: 1,
-  gorunum: gorunumAl(),
-  kisi: 1,
-  oneriler: [],
-  oneriOdak: null,      // odaklanılan öneri sırası (null = hepsi)
-  seciliMasa: null,
-  sekme: 'harita',
+  etiketler: new Set(),  // priz | cam | sessiz | gunes | grup
+  kisi: 2,               // grup seçiliyken kişi sayısı
+  oneriler: null,        // null = sorulmadı, [] = sonuç yok
+  filtre: null,
+  oneriOdak: 0,          // büyük kartta gösterilen öneri
+  aiYukleniyor: false,
+  aiNo: 0,               // eski cevapları yok saymak için istek sayacı
+  panel: null,           // { mod: 'secim', tableIds } | { mod: 'ilerleme' }
+  panelImza: '',
+  oneriImza: '',
   oturumImza: '',
-  rezsizOneri: null,    // { sessionId, oneriler }
-  sonGorulen: 0,        // bildirim sekmesi açıldığında görülen en yeni zaman
+  rezsizOneri: null,     // { sessionId, oneriler }
+  sonGorulen: 0,
+  acilistaGorulen: 0,
+  sekme: 'harita',
   sonHata: '',
 };
 
@@ -36,10 +40,11 @@ const benimMasalarim = () => {
   const s = aktifOturum();
   return s?.tableId ? [s.tableId, ...(s.grupMasalari || [])] : [];
 };
+const masaBul = (id) => D.tables.find((t) => t.id === id);
+const qrLink = (tur, id, metin) =>
+  `<a class="qr-link" href="scan.html?type=${tur}${id ? `&id=${encodeURIComponent(id)}` : ''}">${metin}</a>`;
 
-// ================= Başlangıç =================
-// (başlatma dosyanın sonunda: tüm const tanımları hazır olsun diye)
-
+// ================= Giriş / başlatma =================
 function girisGoster() {
   $('#giris').hidden = false;
   $('#uygulama').hidden = true;
@@ -76,7 +81,7 @@ async function yenile() {
   ]);
   if (me.status === 'rejected' && me.reason?.durum === 401) {
     kullaniciCikis();
-    toast('Oturum bulunamadı, tekrar kullanıcı seç.', 'hata');
+    toast('Kullanıcı bulunamadı, tekrar seç.', 'hata');
     yoklayici?.durdur();
     girisGoster();
     return;
@@ -96,7 +101,9 @@ async function yenile() {
 
 function hepsiniCiz() {
   ustCiz();
+  oneriKartCiz();
   haritaCiz();
+  panelCiz();
   oturumCiz();
   skorCiz();
   sikayetCiz();
@@ -104,10 +111,11 @@ function hepsiniCiz() {
 }
 
 // ================= Sekmeler =================
+const SEKMELER = ['harita', 'oturum', 'sikayet', 'bildirim'];
 function sekmeGec(ad, ciz = true) {
-  if (!['harita', 'oturum', 'sikayet', 'bildirim'].includes(ad)) ad = 'harita';
+  if (!SEKMELER.includes(ad)) ad = 'harita';
   D.sekme = ad;
-  for (const s of ['harita', 'oturum', 'sikayet', 'bildirim']) $(`#sekme-${s}`).hidden = s !== ad;
+  for (const s of SEKMELER) $(`#sekme-${s}`).hidden = s !== ad;
   for (const b of document.querySelectorAll('.sekme-btn')) {
     if (b.dataset.sekme === ad) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -122,266 +130,487 @@ $('#sekmeler').addEventListener('click', (e) => {
 });
 addEventListener('hashchange', () => sekmeGec(location.hash.slice(1)));
 
-// ================= Üst çubuk =================
+// ================= Üst çubuk + güven açıklaması =================
 function ustCiz() {
   if (!D.user) return;
-  $('#ust-skor').innerHTML = skorRozeti(D.user.guvenSkoru);
-  $('#ust-ad').textContent = `${String(D.user.ad).split(' ')[0]} · Değiştir`;
-  $('#ust-ad').setAttribute('aria-label', `${D.user.ad} — kullanıcı değiştir`);
+  const u = D.user;
+  $('#ust-skor').innerHTML = skorRozeti(u.guvenSkoru);
+  $('#ust-skor').setAttribute('aria-label', `Güven skorun ${u.guvenSkoru}. Ne anlama geldiğini gör`);
+  $('#ust-ad').textContent = `${String(u.ad).split(' ')[0]} · Değiştir`;
+  $('#ust-ad').setAttribute('aria-label', `${u.ad}. Kullanıcı değiştir`);
+  if ($('#guven-panel').open) guvenCiz();
 }
+
+const SEVIYE_TABLO = [
+  ['normal', '80–100', 'Normal', '20 dk önceden ayırabilirsin, en fazla 3 saat oturum'],
+  ['kisitli', '50–79', 'Kısıtlı', '10 dk önceden ayırabilirsin, en fazla 2 saat oturum'],
+  ['rezervasyonsuz', '20–49', 'Rezervasyon yok', 'Masa ayıramazsın; kapıdan girip boş masaya oturabilirsin'],
+  ['yasakli', '0–19', 'Yasaklı', '24 saat sistemi kullanamazsın'],
+];
+const PUAN_OLAYLARI = [
+  ['Ayırdığın masaya gelmemek', '−15', 'eksi'],
+  ['Molayı aşmak (her 10 dk)', '−5', 'eksi'],
+  ['Süre bittikten sonra uzatmak', '−3', 'eksi'],
+  ['Gürültü uyarısı almak', '−10', 'eksi'],
+  ['Sorunsuz biten oturum', '+2', 'arti'],
+];
+const GUVEN_ACIKLAMA = 'Güven skorun: kurallara uydukça yüksek kalır; düşerse rezervasyon süren kısalır.';
+
+function guvenCiz() {
+  const u = D.user;
+  if (!u) return;
+  const sv = SEVIYE[u.seviye] || SEVIYE.normal;
+  $('#guven-icerik').innerHTML = `
+    <p class="sheet-ust">Güven skorun</p>
+    <h2 class="sheet-baslik guven-baslik" id="guven-baslik">
+      <span class="skor-sayi ${skorBandi(u.guvenSkoru)}">${h(u.guvenSkoru)}</span>${h(sv.ad)}
+    </h2>
+    <p>${GUVEN_ACIKLAMA}</p>
+    <table class="seviye-tablo">
+      <caption class="gizli-etiket">Skor seviyeleri</caption>
+      <thead><tr><th scope="col">Skor</th><th scope="col">Seviye ve etkisi</th></tr></thead>
+      <tbody>${SEVIYE_TABLO.map(([k, aralik, ad, etki]) => `
+        <tr class="${k === u.seviye ? 'sen' : ''}">
+          <td class="sayi">${aralik}</td>
+          <td><b>${ad}</b>${k === u.seviye ? ' <span class="sen-rozet">Sen buradasın</span>' : ''}<br><span class="soluk">${etki}</span></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+    <h3 class="alt-baslik">Puan nasıl değişir?</h3>
+    <ul class="puan-olaylar">${PUAN_OLAYLARI.map(([ad, p, s]) => `<li><span>${ad}</span><b class="${s}">${p}</b></li>`).join('')}</ul>`;
+}
+function guvenAc() {
+  guvenCiz();
+  $('#guven-panel').showModal();
+  $('#guven-panel').scrollTop = 0;
+}
+$('#ust-skor').addEventListener('click', guvenAc);
+
+// ---- Alttan açılan paneller: closedby desteklemeyen tarayıcılar için arka plana dokununca kapat ----
+for (const d of document.querySelectorAll('dialog.sheet')) {
+  if ('closedBy' in HTMLDialogElement.prototype) continue;
+  d.addEventListener('click', (e) => {
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close();
+  });
+}
+
+// ================= AI arama + hızlı etiketler =================
+const ETIKET_METNI = { priz: 'prizli', cam: 'cam kenarı', sessiz: 'sessiz', gunes: 'güneş almayan' };
+
+const kisiGuncelle = segmentBagla($('#kisi-secici'), D.kisi, (v) => { D.kisi = Number(v); aiSor(); });
+const katGuncelle = segmentBagla($('#kat-secici'), D.kat, (v) => { D.kat = Number(v); haritaCiz(); });
+
+function etiketleriCiz() {
+  for (const b of document.querySelectorAll('#etiketler .etiket')) {
+    b.setAttribute('aria-pressed', String(D.etiketler.has(b.dataset.etiket)));
+  }
+  $('#grup-secim').hidden = !D.etiketler.has('grup');
+  kisiGuncelle(D.kisi);
+}
+
+$('#etiketler').addEventListener('click', (e) => {
+  const b = e.target.closest('.etiket');
+  if (!b) return;
+  const k = b.dataset.etiket;
+  if (D.etiketler.has(k)) D.etiketler.delete(k); else D.etiketler.add(k);
+  etiketleriCiz();
+  aiSor();
+});
+
+$('#ai-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('#ai-metin').blur();
+  aiSor({ bosDaSor: true });
+});
+
+function oneriTemizle() {
+  D.aiNo++;
+  D.oneriler = null;
+  D.filtre = null;
+  D.oneriOdak = 0;
+  D.aiYukleniyor = false;
+  aiDurum(false);
+  oneriKartCiz();
+  haritaCiz();
+}
+
+function aiDurum(yukleniyor) {
+  D.aiYukleniyor = yukleniyor;
+  $('#ai-form').setAttribute('aria-busy', String(yukleniyor));
+  $('#ai-btn').textContent = yukleniyor ? 'Arıyor…' : 'Öner';
+}
+
+async function aiSor({ bosDaSor = false } = {}) {
+  const parcalar = [$('#ai-metin').value.trim(),
+    ...[...D.etiketler].filter((k) => ETIKET_METNI[k]).map((k) => ETIKET_METNI[k])].filter(Boolean);
+  const grup = D.etiketler.has('grup');
+  if (!parcalar.length && !grup && !bosDaSor) { oneriTemizle(); return; }
+  const no = ++D.aiNo;
+  aiDurum(true);
+  oneriKartCiz();
+  try {
+    const c = await api('POST', '/api/ai/recommend', { metin: parcalar.join(', '), kisiSayisi: grup ? D.kisi : 1 });
+    if (no !== D.aiNo) return;
+    D.oneriler = c.oneriler || [];
+    D.filtre = c.filtre || {};
+    D.oneriOdak = 0;
+    odakKatinaGec();
+  } catch (err) {
+    if (no !== D.aiNo) return;
+    hataGoster(err);
+    D.oneriler = null;
+  } finally {
+    if (no === D.aiNo) {
+      aiDurum(false);
+      oneriKartCiz();
+      haritaCiz();
+    }
+  }
+}
+
+function odakKatinaGec() {
+  const masa = masaBul(D.oneriler?.[D.oneriOdak]?.tableIds?.[0]);
+  if (masa && masa.kat !== D.kat) { D.kat = masa.kat; katGuncelle(D.kat); }
+}
+
+function filtreMetni(f) {
+  if (!f) return [];
+  const p = [];
+  if (f.priz === true) p.push('prizli'); if (f.priz === false) p.push('prizsiz');
+  if (f.camKenari === true) p.push('cam kenarı'); if (f.camKenari === false) p.push('cam kenarı olmayan');
+  if (f.sessiz === true) p.push('sessiz bölge');
+  if (f.gunes === 'istiyor') p.push('güneş alan'); if (f.gunes === 'istemiyor') p.push('güneş almayan');
+  if (f.kat) p.push(`${f.kat}. kat`);
+  return p;
+}
+
+// ---- Rezervasyon engeli (sunucu da kontrol eder) ----
+const ONCEDEN_DK = { normal: 20, kisitli: 10 };
+function rezervEngel() {
+  const u = D.user;
+  if (!u) return 'Bilgilerin yükleniyor…';
+  const s = aktifOturum();
+  if (s && !(s.durum === 'iceride' && !s.tableId)) return 'Zaten aktif bir oturumun var. Ayrıntılar Oturumum sekmesinde.';
+  if (u.cezaBitis && Date.parse(u.cezaBitis) > simdi()) return `Gelinmeyen rezervasyon cezası: ${saatYaz(u.cezaBitis)}'e kadar masa ayıramazsın.`;
+  if (u.seviye === 'yasakli') return 'Güven skorun 20\'nin altında: 24 saat sistemi kullanamazsın.';
+  if (u.seviye === 'rezervasyonsuz') return 'Güven skorun 50\'nin altında: masa ayıramazsın. Kapıdan girip boş bir masaya oturabilirsin.';
+  return '';
+}
+const ayirMetni = (n) => (n > 1 ? 'Bu masaları ayır' : 'Bu masayı ayır');
+const masaAdi = (ids) => ids.join(' · ');
+
+function oneriKartCiz() {
+  const engel = rezervEngel();
+  const imza = JSON.stringify([D.aiYukleniyor, D.oneriler, D.oneriOdak, D.filtre, engel,
+    (D.oneriler || []).flatMap((o) => o.tableIds).map((id) => masaBul(id)?.durum)]);
+  if (imza === D.oneriImza) return;
+  D.oneriImza = imza;
+  const kutu = $('#ai-sonuc');
+
+  if (D.aiYukleniyor) {
+    kutu.innerHTML = `<div class="neden-kart yukleniyor" role="status">
+      <p class="ai-isaret">✨ Yapay zekâ önerisi</p>
+      <p class="neden-metin">Sana uygun masaları karşılaştırıyorum…</p>
+      <div class="iskelet" aria-hidden="true"><i></i><i></i></div>
+    </div>`;
+    return;
+  }
+  if (!D.oneriler) { kutu.innerHTML = ''; return; }
+
+  const anlasilan = filtreMetni(D.filtre);
+  const anlasilanHtml = anlasilan.length ? `<p class="anladigim">Anladığım: ${h(anlasilan.join(', '))}</p>` : '';
+  if (!D.oneriler.length) {
+    kutu.innerHTML = `<div class="neden-kart">
+      <div class="neden-ust"><p class="ai-isaret">✨ Yapay zekâ önerisi</p><button type="button" class="metin-btn" data-temizle>Temizle</button></div>
+      ${anlasilanHtml}
+      <p class="neden-metin">Bu isteğe uyan boş masa bulamadım. Bir etiketi kaldırıp tekrar dene.</p>
+    </div>`;
+    return;
+  }
+
+  const o = D.oneriler[D.oneriOdak] || D.oneriler[0];
+  const ilk = masaBul(o.tableIds[0]);
+  const doluVar = o.tableIds.some((id) => masaBul(id) && masaBul(id).durum !== 'bos');
+  const not = engel || (doluVar ? 'Bu masa az önce doldu. Diğer seçeneklere bak.' : '');
+  const digerleri = D.oneriler.map((x, i) => [x, i]).filter(([, i]) => i !== D.oneriOdak);
+  kutu.innerHTML = `<article class="neden-kart" aria-labelledby="neden-masa">
+    <div class="neden-ust"><p class="ai-isaret">✨ Yapay zekâ önerisi</p><button type="button" class="metin-btn" data-temizle>Temizle</button></div>
+    ${anlasilanHtml}
+    <div class="neden-masa-satir">
+      <h2 class="neden-masa" id="neden-masa">${h(masaAdi(o.tableIds))}</h2>
+      <span class="neden-kat">${ilk ? `${ilk.kat}. kat` : ''}${Number.isFinite(o.puan) ? ` · Uygunluk %${h(o.puan)}` : ''}</span>
+    </div>
+    <p class="neden-metin">${h(o.neden)}</p>
+    <button type="button" class="btn tam" data-ayir ${not ? 'disabled aria-describedby="neden-not"' : ''}>${ayirMetni(o.tableIds.length)}</button>
+    ${not ? `<p class="engel-not" id="neden-not">${h(not)}</p>` : ''}
+    ${digerleri.length ? `<div class="diger-oneriler"><span>Diğer seçenekler:</span>${digerleri.map(([x, i]) =>
+      `<button type="button" class="oneri-cip" data-odak="${i}" aria-label="Diğer öneri ${h(masaAdi(x.tableIds))}: göster">${h(masaAdi(x.tableIds))}</button>`).join('')}</div>` : ''}
+  </article>`;
+}
+
+$('#ai-sonuc').addEventListener('click', (e) => {
+  if (e.target.closest('[data-temizle]')) {
+    D.etiketler.clear();
+    $('#ai-metin').value = '';
+    etiketleriCiz();
+    oneriTemizle();
+    return;
+  }
+  const odak = e.target.closest('[data-odak]');
+  if (odak) {
+    D.oneriOdak = Number(odak.dataset.odak);
+    odakKatinaGec();
+    oneriKartCiz();
+    haritaCiz();
+    return;
+  }
+  const ayir = e.target.closest('[data-ayir]');
+  if (ayir) {
+    const o = D.oneriler?.[D.oneriOdak];
+    if (o) rezerveEt(o.tableIds, ayir);
+  }
+});
 
 // ================= Harita =================
-segmentBagla($('#kat-secici'), D.kat, (v) => { D.kat = Number(v); haritaCiz(); });
-segmentBagla($('#gorunum-secici'), D.gorunum, (v) => { D.gorunum = v; gorunumYaz(v); haritaCiz(); });
-const katSeciciGuncelle = segmentBagla($('#kat-secici'), D.kat, () => {});
-
-function oneriMasaIds() {
-  if (D.oneriOdak != null) return D.oneriler[D.oneriOdak]?.tableIds || [];
-  return D.oneriler.flatMap((o) => o.tableIds);
-}
+const odakMasalari = () => D.oneriler?.[D.oneriOdak]?.tableIds || [];
 
 function haritaCiz() {
   const d = D.doluluk;
   if (d && d.toplam) {
     const yuzde = Math.round(((d.toplam - d.bos) / d.toplam) * 100);
-    $('#doluluk-yuzde').innerHTML = `%${yuzde}<small> dolu</small>`;
-    $('#doluluk-alt').textContent = `${d.bos} boş / ${d.toplam} masa`;
-    $('#doluluk-cubuk').style.width = `${yuzde}%`;
+    $('#doluluk-satir').innerHTML = `<b class="sayi">${d.bos} boş masa</b><span aria-hidden="true">·</span><span class="sayi">%${yuzde} dolu</span>
+      <span class="doluluk-cubuk" aria-hidden="true"><i style="width:${yuzde}%"></i></span>`;
   }
-  $('#klasik-satir').innerHTML = klasikSatiri(D.tables);
+  const oneriIds = odakMasalari();
+  const oneriKatlari = new Set(oneriIds.map((id) => masaBul(id)?.kat));
+  for (const b of document.querySelectorAll('#kat-secici button')) {
+    const k = Number(b.dataset.deger);
+    b.innerHTML = `${k}. Kat${oneriKatlari.has(k) && k !== D.kat ? ' <span class="kat-oneri">· öneri burada</span>' : ''}`;
+  }
+  const benim = benimMasalarim();
   krokiCiz($('#kroki'), {
     tables: D.tables,
     kat: D.kat,
-    gorunum: D.gorunum,
-    seciliIds: D.seciliMasa ? [D.seciliMasa] : [],
-    oneriIds: oneriMasaIds(),
-    benimIds: benimMasalarim(),
-    tiklanabilir: (t) => t.durum === 'bos',
+    mod: 'ogrenci',
+    seciliIds: D.panel?.mod === 'secim' ? D.panel.tableIds : [],
+    oneriIds,
+    benimIds: benim,
+    tiklanabilir: (t) => t.durum === 'bos' || benim.includes(t.id),
     onMasa: masaTiklandi,
   });
-  lejantCiz($('#lejant'), D.gorunum);
+  lejantCiz($('#lejant'), { mod: 'ogrenci', oneriVar: oneriIds.some((id) => masaBul(id)?.kat === D.kat) });
 }
 
 function masaTiklandi(t) {
-  if (t.durum !== 'bos') {
-    toast(`${t.id}: ${masaEtiketi(t, D.gorunum)}${t.durum === 'bos' ? '' : ' — rezerve edilemez'}`);
-    return;
-  }
-  D.seciliMasa = t.id;
+  if (benimMasalarim().includes(t.id)) { panelAc({ mod: 'ilerleme' }); return; }
+  if (t.durum !== 'bos') { toast(`${t.id} şu an dolu`); return; }
+  const grup = (D.oneriler || []).find((o) => o.tableIds.length > 1 && o.tableIds.includes(t.id));
+  panelAc({ mod: 'secim', tableIds: grup ? grup.tableIds : [t.id] });
+}
+
+// ================= Masa kartı (alttan açılan) =================
+const masaPanel = $('#masa-panel');
+function panelAc(p) {
+  D.panel = p;
+  D.panelImza = '';
+  panelCiz();
+  if (!masaPanel.open) masaPanel.showModal();
   haritaCiz();
-  biletAc(t);
+}
+masaPanel.addEventListener('close', () => { D.panel = null; haritaCiz(); });
+
+function panelCiz() {
+  if (!D.panel) return;
+  const html = D.panel.mod === 'secim' ? secimHtml(D.panel.tableIds) : ilerlemeHtml();
+  // Geri sayım metni her saniye değişir; imzaya katma (yoksa her yoklamada yeniden çizilir)
+  const imza = html.replace(/(data-hedef="[^"]*">)[^<]*/g, '$1');
+  if (imza === D.panelImza) return;
+  D.panelImza = imza;
+  $('#masa-icerik').innerHTML = html;
 }
 
-// ---- Rezervasyon engeli (sunucu da kontrol eder) ----
-function rezervEngel() {
-  const u = D.user;
-  if (!u) return 'Kullanıcı bilgisi yükleniyor';
-  if (aktifOturum()) return 'Zaten aktif bir oturumun var.';
-  if (u.cezaBitis && Date.parse(u.cezaBitis) > simdi()) return `Ceza bitişi: ${saatYaz(u.cezaBitis)}`;
-  if (u.seviye === 'yasakli') return 'Hesabın 24 saat yasaklı.';
-  if (u.seviye === 'rezervasyonsuz') return 'Güven skorun rezervasyon için yetersiz. Kapıdan girip boş bir masaya doğrudan oturabilirsin.';
-  return '';
-}
-
-const biletPanel = $('#bilet-panel');
-function biletAc(t) {
-  $('#bilet-kat').textContent = `${t.kat}. kat · ${t.cephe === 'ic' ? 'iç alan' : `${{ dogu: 'doğu', bati: 'batı', kuzey: 'kuzey', guney: 'güney' }[t.cephe] || t.cephe} cephe`}`;
-  $('#bilet-baslik').textContent = `Masa ${t.id}`;
-  const oz = ozellikListesi(t);
-  $('#bilet-ozellik').innerHTML = oz.length ? oz.map((o) => `<li>${h(o)}</li>`).join('') : '<li>Standart masa</li>';
+function secimHtml(ids) {
+  const masalar = ids.map(masaBul).filter(Boolean);
+  if (!masalar.length) return '<p>Masa bulunamadı.</p>';
+  const ilk = masalar[0];
   const engel = rezervEngel();
-  $('#bilet-not').textContent = engel || 'Rezerve ettikten sonra 20 dk içinde kapı QR\'ını okutman gerekir.';
-  const btn = $('#bilet-rezerve');
-  btn.disabled = Boolean(engel);
-  btn.onclick = () => rezerveEt([t.id], btn);
-  biletPanel.showModal();
+  const dolu = masalar.find((t) => t.durum !== 'bos');
+  const not = engel || (dolu ? `${dolu.id} şu an dolu.` : '');
+  const onceden = ONCEDEN_DK[D.user?.seviye] || 20;
+  return `
+    <p class="sheet-ust">${ilk.kat}. kat${ids.length > 1 ? ` · ${ids.length} kişilik grup` : ''}</p>
+    <h2 class="sheet-baslik" id="masa-baslik">${h(masaAdi(ids))}</h2>
+    ${masalar.length === 1
+    ? `<p class="ozellik-metin">${h(ozellikMetni(ilk))}</p>`
+    : `<ul class="grup-liste">${masalar.map((t) => `<li><b>${h(t.id)}</b><span>${h(ozellikMetni(t))}</span></li>`).join('')}</ul>`}
+    <button type="button" class="btn tam buyuk-btn" data-panel="ayir" ${not ? 'disabled aria-describedby="panel-not"' : ''}>${ayirMetni(ids.length)}</button>
+    <p class="${not ? 'engel-not' : 'soluk kucuk'}" id="panel-not">${h(not || `Ayırdıktan sonra ${onceden} dk içinde kapıdaki QR'ı okutman gerekir.`)}</p>`;
 }
-biletPanel.addEventListener('close', () => { D.seciliMasa = null; haritaCiz(); });
-// closedby desteklemeyen tarayıcılar için arka plana dokununca kapat
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  biletPanel.addEventListener('click', (e) => {
-    if (e.target !== biletPanel) return;
-    const r = biletPanel.getBoundingClientRect();
-    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) biletPanel.close();
-  });
+
+function ilerlemeHtml() {
+  const s = aktifOturum();
+  if (!s) {
+    return `<p class="sheet-ust">Rezervasyon</p><h2 class="sheet-baslik" id="masa-baslik">Aktif rezervasyon yok</h2>
+      <p class="soluk">Rezervasyonun iptal edildi ya da süresi doldu. Haritadan yeni bir masa seçebilirsin.</p>`;
+  }
+  const ids = s.tableId ? [s.tableId, ...(s.grupMasalari || [])] : [];
+  const masa = masaBul(s.tableId);
+  const asama = s.durum === 'rezerve' ? 2 : s.durum === 'iceride' ? 3 : 4;
+  const adim = (no, baslik, aciklama, aktifIcerik = '') => {
+    const durum = no < asama ? 'tamam' : no === asama ? 'aktif' : 'bekliyor';
+    return `<li class="adim ${durum}"${durum === 'aktif' ? ' aria-current="step"' : ''}>
+      <span class="adim-no" aria-hidden="true">${durum === 'tamam' ? '✓' : no}</span>
+      <div class="adim-govde">
+        <b>${baslik}</b><span class="gizli-etiket">${durum === 'tamam' ? ' (tamamlandı)' : durum === 'aktif' ? ' (şimdi)' : ' (sırada)'}</span>
+        <span class="adim-aciklama">${aciklama}</span>
+        ${durum === 'aktif' ? aktifIcerik : ''}
+      </div>
+    </li>`;
+  };
+  const sayac = (hedef, aciklama) => (hedef
+    ? `<div class="geri-sayim" data-hedef="${h(hedef)}">${sureYaz(Date.parse(hedef) - simdi())}</div><p class="sayac-not">${aciklama}</p>` : '');
+
+  return `
+    <p class="sheet-ust">${masa ? `${masa.kat}. kat` : 'Rezervasyon'}</p>
+    <h2 class="sheet-baslik" id="masa-baslik">${h(ids.length ? masaAdi(ids) : 'Masa seç')}</h2>
+    <ol class="adimlar">
+      ${adim(1, 'Masa ayrıldı', `${h(ids.length ? masaAdi(ids) : 'Masan')} senin için ayrıldı.`)}
+      ${adim(2, 'Kapıda QR okut', 'Kütüphane girişindeki QR kodunu okut.',
+    sayac(s.sonGecerlilik, 'Kapı QR\'ını okutman için kalan süre. Süre dolarsa rezervasyon yanar (−15 güven puanı).')
+    + qrLink('entrance', null, 'Kapı QR sayfasını bu cihazda aç'))}
+      ${adim(3, 'Masadaki QR\'ı okut', 'Masana geç, masanın üstündeki QR kodunu okut.',
+      sayac(s.sonGecerlilik, 'Masa QR\'ını okutman için kalan süre')
+      + (s.tableId ? qrLink('table', s.tableId, 'Masa QR sayfasını bu cihazda aç') : ''))}
+    </ol>
+    ${asama === 4 ? `<div class="iyi-calismalar"><p class="iyi-baslik">İyi çalışmalar!</p>
+      <p class="soluk">${s.oturumBitis ? `Oturumun ${h(saatYaz(s.oturumBitis))}'e kadar. ` : ''}Mola ve süre uzatma Oturumum sekmesinde.</p>
+      <button type="button" class="btn tam" data-panel="oturum">Oturumuma git</button></div>` : ''}`;
 }
+
+$('#masa-icerik').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-panel]');
+  if (!b) return;
+  if (b.dataset.panel === 'ayir' && D.panel?.mod === 'secim') rezerveEt(D.panel.tableIds, b);
+  if (b.dataset.panel === 'oturum') { masaPanel.close(); sekmeGec('oturum'); }
+});
 
 async function rezerveEt(tableIds, btn) {
   if (btn) btn.disabled = true;
   try {
     await api('POST', '/api/reservations', { tableIds });
-    toast(`${tableIds.join(', ')} rezerve edildi. 20 dk içinde kapı QR'ını okut.`, 'basari');
-    if (biletPanel.open) biletPanel.close();
-    D.oneriler = [];
-    D.oneriOdak = null;
-    $('#ai-sonuc').innerHTML = '';
+    toast(`${masaAdi(tableIds)} senin için ayrıldı.`, 'basari');
+    D.etiketler.clear();
+    $('#ai-metin').value = '';
+    etiketleriCiz();
+    D.aiNo++;
+    D.oneriler = null;
+    D.filtre = null;
     D.oturumImza = '';
     await yenile();
-    sekmeGec('oturum');
+    panelAc({ mod: 'ilerleme' });
   } catch (e) {
     hataGoster(e);
     if (btn) btn.disabled = false;
   }
 }
 
-// ================= AI öneri =================
-segmentBagla($('#kisi-secici'), D.kisi, (v) => { D.kisi = Number(v); });
-
-const FILTRE_METIN = (f = {}) => {
-  const p = [];
-  if (f.priz === true) p.push('⚡ prizli'); if (f.priz === false) p.push('prizsiz');
-  if (f.camKenari === true) p.push('🪟 cam kenarı'); if (f.camKenari === false) p.push('cam kenarı olmayan');
-  if (f.sessiz === true) p.push('🤫 sessiz');
-  if (f.gunes === 'istiyor') p.push('☀ güneşli'); if (f.gunes === 'istemiyor') p.push('güneş almayan');
-  if (f.kat) p.push(`${f.kat}. kat`);
-  return p;
-};
-
-$('#ai-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('#ai-btn');
-  btn.disabled = true;
-  btn.textContent = 'Düşünüyor…';
-  try {
-    const cevap = await api('POST', '/api/ai/recommend', { metin: $('#ai-metin').value.trim(), kisiSayisi: D.kisi });
-    D.oneriler = cevap.oneriler || [];
-    D.oneriOdak = null;
-    oneriCiz(cevap.filtre);
-    const ilk = D.oneriler[0]?.tableIds?.[0];
-    const masa = D.tables.find((t) => t.id === ilk);
-    if (masa && masa.kat !== D.kat) { D.kat = masa.kat; katSeciciGuncelle(D.kat); }
-    haritaCiz();
-  } catch (err) {
-    hataGoster(err);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Öner';
-  }
-});
-
-function oneriCiz(filtre) {
-  const kutu = $('#ai-sonuc');
-  if (!D.oneriler.length) {
-    kutu.innerHTML = '<p class="bilgi-kutu">Bu isteğe uyan boş masa bulamadım. Daha az koşulla tekrar dene.</p>';
-    return;
-  }
-  const anlasilan = FILTRE_METIN(filtre);
-  const engel = rezervEngel();
-  kutu.innerHTML = (anlasilan.length ? `<p class="kucuk soluk">Anladığım: ${h(anlasilan.join(', '))}</p>` : '')
-    + (engel ? `<p class="bilgi-kutu">${h(engel)}</p>` : '')
-    + D.oneriler.map((o, i) => `
-      <div class="oneri-kart">
-        <div class="oneri-ust">
-          ${o.tableIds.map((id) => `<button type="button" class="masa-cip" data-odak="${i}" aria-label="${h(id)} haritada göster">${h(id)}</button>`).join('')}
-          <span class="puan">${h(o.puan)} puan</span>
-        </div>
-        <p class="oneri-neden">${h(o.neden)}</p>
-        <button type="button" class="btn tam" data-rezerve="${i}" ${engel ? 'disabled' : ''}>Bunu rezerve et</button>
-      </div>`).join('');
-}
-
-$('#ai-sonuc').addEventListener('click', (e) => {
-  const odak = e.target.closest('[data-odak]');
-  if (odak) {
-    D.oneriOdak = Number(odak.dataset.odak);
-    const masa = D.tables.find((t) => t.id === D.oneriler[D.oneriOdak]?.tableIds[0]);
-    if (masa && masa.kat !== D.kat) { D.kat = masa.kat; katSeciciGuncelle(D.kat); }
-    haritaCiz();
-    $('#kroki').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return;
-  }
-  const rez = e.target.closest('[data-rezerve]');
-  if (rez) rezerveEt(D.oneriler[Number(rez.dataset.rezerve)].tableIds, rez);
-});
-
 // ================= Oturumum =================
-const DURUM_AD = { rezerve: 'Rezerve edildi', iceride: 'Kütüphanedesin', oturuyor: 'Masandasın', molada: 'Moladasın', cikti: 'Dışarıdasın' };
+const DURUM_BASLIK = {
+  rezerve: 'Kapı QR\'ı bekleniyor',
+  iceride: 'Masa QR\'ı bekleniyor',
+  oturuyor: 'Oturuyorsun',
+  molada: 'Moladasın',
+  cikti: 'Dönüşün bekleniyor',
+};
 
 function oturumCiz() {
   const s = aktifOturum();
-  const asildi = s?.durum === 'molada' && s.molaBitis && Date.parse(s.molaBitis) <= simdi();
-  const imza = JSON.stringify([s, asildi, D.rezsizOneri?.sessionId]);
+  const t = simdi();
+  const molaAsildi = s?.durum === 'molada' && s.molaBitis && Date.parse(s.molaBitis) <= t;
+  const oturumAsildi = s?.durum === 'oturuyor' && s.oturumBitis && Date.parse(s.oturumBitis) <= t;
+  const imza = JSON.stringify([s, molaAsildi, oturumAsildi, D.rezsizOneri, s?.tableId && masaBul(s.tableId)?.kat]);
   if (imza === D.oturumImza) return;
   D.oturumImza = imza;
   const kap = $('#oturum-icerik');
 
   if (!s) {
     kap.innerHTML = `<div class="kart bos-durum">
-      <div class="buyuk-ikon" aria-hidden="true">🎟</div>
       <p class="kart-baslik">Aktif oturumun yok</p>
-      <p class="soluk">Haritadan boş bir masa seç ve rezerve et.</p>
-      <button type="button" class="btn tam" data-git="harita" style="margin-top:16px">Haritaya git</button>
+      <p class="soluk">Haritadan boş bir masa seç ve ayır.</p>
+      <button type="button" class="btn tam" data-git="harita">Haritaya git</button>
     </div>`;
     return;
   }
 
-  const kod = s.tableId ? `Masa ${s.tableId}` : 'Masa seç';
-  const grup = s.grupMasalari?.length ? `<div class="bilet-grup">Grup: ${h(s.grupMasalari.join(', '))}</div>` : '';
-  const masa = D.tables.find((t) => t.id === s.tableId);
+  const masa = masaBul(s.tableId);
+  const ust = s.tableId
+    ? `Masa ${h(masaAdi([s.tableId, ...(s.grupMasalari || [])]))}${masa ? ` · ${masa.kat}. kat` : ''}${s.uzatildi ? ' · süre uzatıldı' : ''}`
+    : 'Kütüphanedesin';
+  const sayac = (hedef, aciklama) => (hedef
+    ? `<div class="geri-sayim buyuk" data-hedef="${h(hedef)}">${sureYaz(Date.parse(hedef) - t)}</div><p class="sayac-not">${aciklama}</p>` : '');
+  const iptal = '<button type="button" class="btn tehlike-ince tam" data-eylem="iptal">Rezervasyonu iptal et</button>';
+  const maliyet = (asim) => (asim ? '<span class="maliyet eksi">−3 güven puanı</span>' : '<span class="maliyet">ücretsiz</span>');
+  let baslik = DURUM_BASLIK[s.durum] || s.durum;
   let govde = '';
-
-  const sayac = (hedef, aciklama) => hedef
-    ? `<div><div class="geri-sayim" data-hedef="${h(hedef)}">${sureYaz(Date.parse(hedef) - simdi())}</div><p class="soluk kucuk">${aciklama}</p></div>` : '';
-  const qrLink = (tur, metin) => `<a class="kucuk" href="scan.html?type=${tur}${s.tableId && tur === 'table' ? `&id=${encodeURIComponent(s.tableId)}` : ''}">${metin}</a>`;
 
   switch (s.durum) {
     case 'rezerve':
-      govde = sayac(s.sonGecerlilik, 'Kapı QR\'ını okutman için kalan süre')
-        + `<p class="kucuk">Süre dolarsa rezervasyon yanar ve güven skorun düşer.</p>`
-        + `<button type="button" class="btn tehlike-ince tam" data-eylem="iptal">Rezervasyonu iptal et</button>`
-        + qrLink('entrance', 'Kapı QR sayfasını bu cihazda aç');
+      govde = sayac(s.sonGecerlilik, 'Kapıdaki QR\'ı okutman için kalan süre')
+        + '<p class="kucuk">Süre dolarsa rezervasyon yanar ve 15 güven puanı kaybedersin.</p>'
+        + qrLink('entrance', null, 'Kapı QR sayfasını bu cihazda aç') + iptal;
       break;
     case 'iceride':
       if (s.tableId) {
-        govde = sayac(s.sonGecerlilik, 'Masa QR\'ını okutman için kalan süre')
-          + `<p class="kucuk">Masana geç ve masadaki QR'ı okut.</p>` + qrLink('table', 'Masa QR sayfasını bu cihazda aç');
+        govde = sayac(s.sonGecerlilik, 'Masadaki QR\'ı okutman için kalan süre')
+          + '<p class="kucuk">Masana geç ve masanın üstündeki QR kodunu okut.</p>'
+          + qrLink('table', s.tableId, 'Masa QR sayfasını bu cihazda aç') + iptal;
       } else {
-        govde = `<p class="bilgi-kutu">Boş bir masaya otur, masa QR'ını okut.</p>`
-          + sayac(s.sonGecerlilik, 'Masa QR\'ını okutman için kalan süre')
+        baslik = 'Masanı seç';
+        govde = '<p class="bilgi-kutu">Boş bir masaya otur, masanın QR\'ını okut.</p>'
+          + sayac(s.sonGecerlilik, 'Bir masaya oturup QR okutman için kalan süre')
           + rezsizOneriHtml();
       }
       break;
     case 'oturuyor':
-      govde = (s.halaBuradaSoruldu ? `<p class="uyari-kutu">Hâlâ burada mısın? 15 dk içinde cevap vermezsen masan şüpheli işaretlenir.</p>` : '')
+      govde = (s.halaBuradaSoruldu
+        ? `<p class="uyari-kutu">Hâlâ burada mısın? 15 dk içinde aşağıdaki butona dokunmazsan masan görevliye bildirilir.</p>
+           <button type="button" class="btn tam buyuk-btn" data-eylem="hala">Hâlâ buradayım</button>` : '')
         + sayac(s.oturumBitis, 'Oturumunun bitmesine kalan süre')
-        + `<div class="btn-grup iki">
-            <button type="button" class="btn ikincil" data-eylem="mola-yemek">Yemek molası (60 dk)</button>
-            <button type="button" class="btn ikincil" data-eylem="mola-ihtiyac">İhtiyaç molası (15 dk)</button>
+        + `<div class="mola-grup">
+            <button type="button" class="btn ikincil mola-btn" data-eylem="mola-yemek"><span class="mola-ad"><span aria-hidden="true">🍽️</span> Yemek molası</span><span class="mola-alt">60 dk · 4 saatte 1</span></button>
+            <button type="button" class="btn ikincil mola-btn" data-eylem="mola-ihtiyac"><span class="mola-ad"><span aria-hidden="true">🚻</span> İhtiyaç molası</span><span class="mola-alt">15 dk · saatte 1</span></button>
           </div>
-          <p class="soluk kucuk">Molayı çıkıştaki QR'dan da alabilirsin.</p>
-          <div class="btn-grup iki">
-            <button type="button" class="btn ikincil" data-eylem="uzat-oturum">Süreyi uzat</button>
-            <button type="button" class="btn ${s.halaBuradaSoruldu ? 'turkuaz vurgulu' : 'ikincil'}" data-eylem="hala">Hâlâ buradayım</button>
-          </div>`;
+          <p class="soluk kucuk">Molayı çıkıştaki QR'dan da başlatabilirsin. Mola bitmeden masadaki QR'ı okutmazsan her 10 dk için 5 güven puanı düşer.</p>
+          <button type="button" class="btn ikincil tam uzat-btn" data-eylem="uzat-oturum">Süreyi uzat (+60 dk) ${maliyet(oturumAsildi)}</button>
+          ${s.halaBuradaSoruldu ? '' : '<button type="button" class="btn ikincil tam" data-eylem="hala">Hâlâ buradayım</button>'}`;
       break;
     case 'molada': {
-      const tur = s.molaTuru === 'yemek' ? 'Yemek molası' : s.molaTuru === 'ihtiyac' ? 'İhtiyaç molası' : 'Mola';
-      govde = asildi
-        ? `<p class="uyari-kutu">Mola süren aşıldı! Masa ${h(saatYaz(s.sonGecerlilik))}'de boşaltılacak.</p>`
-          + sayac(s.sonGecerlilik, 'Masanın boşaltılmasına kalan süre')
-          + `<button type="button" class="btn tehlike tam" data-eylem="uzat-mola">Molayı uzat (−3 puan)</button>`
-        : sayac(s.molaBitis, `${tur} için kalan süre`)
-          + `<button type="button" class="btn ikincil tam" data-eylem="uzat-mola">Molayı uzat</button>`;
-      govde += `<p class="soluk kucuk">Döndüğünde masandaki QR'ı okut.</p>` + qrLink('table', 'Masa QR sayfasını bu cihazda aç');
+      const tur = s.molaTuru === 'yemek' ? 'Yemek molanın' : s.molaTuru === 'ihtiyac' ? 'İhtiyaç molanın' : 'Molanın';
+      if (molaAsildi) {
+        baslik = 'Mola süren aşıldı';
+        govde = sayac(s.sonGecerlilik, 'Masanın boşaltılmasına kalan süre')
+          + '<p class="uyari-kutu">Her 10 dakikalık aşım 5 güven puanı düşürür. Hemen dön ya da molanı uzat.</p>'
+          + `<button type="button" class="btn tam uzat-btn" data-eylem="uzat-mola">Molayı uzat (+10 dk) ${maliyet(true)}</button>`;
+      } else {
+        govde = sayac(s.molaBitis, `${tur} bitmesine kalan süre`)
+          + `<button type="button" class="btn ikincil tam uzat-btn" data-eylem="uzat-mola">Molayı uzat (+10 dk) ${maliyet(false)}</button>`;
+      }
+      govde += '<p class="soluk kucuk">Döndüğünde masadaki QR\'ı okut.</p>' + qrLink('table', s.tableId, 'Masa QR sayfasını bu cihazda aç');
       break;
     }
     case 'cikti':
       govde = sayac(s.sonGecerlilik, 'Masana dönmen için kalan süre')
-        + `<p class="kucuk">Süre içinde masa QR'ını okutmazsan oturumun biter ve masa boşalır.</p>`
-        + qrLink('table', 'Masa QR sayfasını bu cihazda aç');
+        + '<p class="kucuk">Süre içinde masadaki QR\'ı okutmazsan oturumun biter ve masa boşalır.</p>'
+        + qrLink('table', s.tableId, 'Masa QR sayfasını bu cihazda aç');
       break;
   }
 
-  kap.innerHTML = `<article class="bilet">
-    <div class="bilet-ust">
-      <div class="bilet-etiket">${masa ? `${masa.kat}. kat` : 'YerVar bileti'}${s.uzatildi ? ' · süre uzatıldı' : ''}</div>
-      <div class="bilet-kod">${h(kod)}</div>${grup}
-    </div>
-    <div class="bilet-yirtik"><i></i></div>
-    <div class="bilet-alt">
-      <span class="durum-hap ${h(s.durum)}">${DURUM_AD[s.durum] || h(s.durum)}</span>
-      ${govde}
-    </div>
+  kap.innerHTML = `<article class="durum-kart d-${h(s.durum)}${molaAsildi ? ' asim' : ''}" aria-labelledby="durum-baslik">
+    <p class="durum-ust">${ust}</p>
+    <h2 class="durum-baslik" id="durum-baslik">${baslik}</h2>
+    <div class="durum-govde">${govde}</div>
   </article>`;
 
   if (s.durum === 'iceride' && !s.tableId && D.rezsizOneri?.sessionId !== s.id) rezsizOneriGetir(s.id);
@@ -389,11 +618,11 @@ function oturumCiz() {
 
 function rezsizOneriHtml() {
   const o = D.rezsizOneri?.oneriler;
-  if (!o) return '<p class="soluk kucuk">Sana uygun masalar aranıyor…</p>';
+  if (!o) return '<p class="soluk kucuk">Sana uygun boş masalar aranıyor…</p>';
   if (!o.length) return '<p class="soluk kucuk">Şu an önerilecek boş masa yok, haritaya göz at.</p>';
-  return `<p class="kart-baslik">Önerilen masalar</p>` + o.map((x) => `
-    <div class="oneri-kart"><div class="oneri-ust">${x.tableIds.map((id) => `<span class="masa-cip">${h(id)}</span>`).join('')}<span class="puan">${h(x.puan)} puan</span></div>
-    <p class="oneri-neden">${h(x.neden)}</p></div>`).join('');
+  return `<p class="alt-baslik">Önerilen boş masalar</p><ul class="rezsiz-liste">${o.map((x) => `
+    <li><b>${h(masaAdi(x.tableIds))}</b><span class="soluk kucuk">${h(x.neden)}</span>
+      ${qrLink('table', x.tableIds[0], `${h(x.tableIds[0])} masa QR sayfasını bu cihazda aç`)}</li>`).join('')}</ul>`;
 }
 
 async function rezsizOneriGetir(sessionId) {
@@ -404,7 +633,6 @@ async function rezsizOneriGetir(sessionId) {
   } catch {
     D.rezsizOneri = { sessionId, oneriler: [] };
   }
-  D.oturumImza = '';
   oturumCiz();
 }
 
@@ -412,8 +640,8 @@ const EYLEMLER = {
   iptal: async (s) => { await api('DELETE', `/api/reservations/${encodeURIComponent(s.id)}`); return 'Rezervasyon iptal edildi.'; },
   'mola-yemek': async () => { await api('POST', '/api/scan/exit', { tur: 'yemek' }); return 'Yemek molası başladı. Afiyet olsun!'; },
   'mola-ihtiyac': async () => { await api('POST', '/api/scan/exit', { tur: 'ihtiyac' }); return 'İhtiyaç molası başladı.'; },
-  'uzat-oturum': async () => { await api('POST', '/api/session/extend', { tur: 'oturum' }); return 'Oturum süren uzatıldı.'; },
-  'uzat-mola': async () => { await api('POST', '/api/session/extend', { tur: 'mola' }); return 'Molan uzatıldı.'; },
+  'uzat-oturum': async () => { await api('POST', '/api/session/extend', { tur: 'oturum' }); return 'Oturumun 60 dk uzatıldı.'; },
+  'uzat-mola': async () => { await api('POST', '/api/session/extend', { tur: 'mola' }); return 'Molan 10 dk uzatıldı.'; },
   hala: async () => { await api('POST', '/api/session/still-here'); return 'Teşekkürler, masan seninle.'; },
 };
 
@@ -438,17 +666,28 @@ $('#oturum-icerik').addEventListener('click', async (e) => {
 function skorCiz() {
   const u = D.user;
   if (!u) return;
-  const band = skorBandi(u.guvenSkoru);
   const sv = SEVIYE[u.seviye] || SEVIYE.normal;
   const ceza = u.cezaBitis && Date.parse(u.cezaBitis) > simdi()
-    ? `<p class="uyari-kutu" style="grid-column:1/-1">Yeni rezervasyon cezası: ${h(saatYaz(u.cezaBitis))}'e kadar.</p>` : '';
-  $('#skor-kart').innerHTML = `<div class="skor-kart">
-    <div class="skor-buyuk ${band}" aria-label="Güven skoru ${h(u.guvenSkoru)}">${h(u.guvenSkoru)}</div>
-    <div><div class="soluk kucuk">Güven skorun</div><div class="skor-etiket">${h(sv.ad)}</div></div>
-    <p class="skor-etki">${h(sv.etki)}</p>
+    ? `<p class="uyari-kutu">Gelinmeyen rezervasyon cezası: ${h(saatYaz(u.cezaBitis))}'e kadar masa ayıramazsın.</p>` : '';
+  const html = `<section class="kart skor-ozet" aria-labelledby="skor-baslik">
+    <div class="skor-satir">
+      <div class="skor-buyuk ${skorBandi(u.guvenSkoru)}" aria-hidden="true">${h(u.guvenSkoru)}</div>
+      <div>
+        <h2 class="kart-baslik" id="skor-baslik">Güven skorun: ${h(u.guvenSkoru)}</h2>
+        <p class="skor-etiket">Seviye: ${h(sv.ad)}</p>
+      </div>
+    </div>
+    <p class="kucuk">${GUVEN_ACIKLAMA}</p>
+    <p class="soluk kucuk">${h(sv.etki)}</p>
     ${ceza}
-  </div>`;
+    <button type="button" class="btn ikincil tam" data-guven>Puan tablosunu gör</button>
+  </section>`;
+  if ($('#skor-kart').dataset.imza !== html) {
+    $('#skor-kart').dataset.imza = html;
+    $('#skor-kart').innerHTML = html;
+  }
 }
+$('#skor-kart').addEventListener('click', (e) => { if (e.target.closest('[data-guven]')) guvenAc(); });
 
 // ================= Şikâyet =================
 let sikayetMasaImza = '';
@@ -462,16 +701,17 @@ function sikayetCiz() {
       D.tables.filter((t) => t.kat === k).map((t) => `<option value="${h(t.id)}">${h(t.id)}</option>`).join('')}</optgroup>`).join('');
     sel.value = secili;
   }
-  // Yakınımdaki masalar (aynı kat, ≤ 30 birim)
-  const benim = D.tables.find((t) => t.id === aktifOturum()?.tableId);
+  // Yakınımdaki dolu masalar (aynı kat, ≤ 30 birim)
+  const benim = masaBul(aktifOturum()?.tableId);
   const yakin = benim
     ? D.tables.filter((t) => t.kat === benim.kat && !benimMasalarim().includes(t.id) && t.durum !== 'bos')
       .map((t) => ({ t, m: Math.hypot(t.x - benim.x, t.y - benim.y) })).filter((x) => x.m <= 30)
       .sort((a, b) => a.m - b.m).slice(0, 6)
     : [];
   $('#yakin-alan').hidden = !yakin.length;
-  $('#yakin-masalar').innerHTML = yakin.map(({ t }) =>
+  const html = yakin.map(({ t }) =>
     `<button type="button" class="masa-cip" data-masa="${h(t.id)}" aria-pressed="${sel.value === t.id}">${h(t.id)}</button>`).join('');
+  if ($('#yakin-masalar').innerHTML !== html) $('#yakin-masalar').innerHTML = html;
 }
 $('#yakin-masalar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-masa]');
@@ -481,7 +721,8 @@ $('#yakin-masalar').addEventListener('click', (e) => {
 });
 $('#sikayet-masa').addEventListener('change', sikayetCiz);
 
-const KATEGORI = { ses: ['🔊', 'Ses'], telefon: ['📱', 'Telefon'], hareket: ['🚶', 'Hareket'], diger: ['❔', 'Diğer'] };
+const KATEGORI = { ses: '🔊 Ses', telefon: '📱 Telefon', hareket: '🚶 Hareket', diger: '❔ Diğer' };
+const CIDDIYET = { 1: 'Düşük', 2: 'Orta', 3: 'Yüksek' };
 $('#sikayet-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const tableId = $('#sikayet-masa').value;
@@ -493,17 +734,15 @@ $('#sikayet-form').addEventListener('submit', async (e) => {
   try {
     const c = await api('POST', '/api/complaints', { tableId, metin });
     const a = c.analiz || {};
-    const [ikon, ad] = KATEGORI[a.kategori] || KATEGORI.diger;
     const cid = Number(a.ciddiyet) || 1;
     $('#sikayet-sonuc').innerHTML = `<div class="kart analiz">
-      <div class="analiz-ust">
-        <span class="analiz-ikon" aria-hidden="true">${ikon}</span>
-        <div><div class="kart-baslik">${h(ad)} şikâyeti alındı</div>
-          <div class="kucuk soluk">Ciddiyet <span class="ciddiyet" aria-label="${cid} / 3">${[1, 2, 3].map((n) => `<i class="${n <= cid ? 'dolu' : ''}"></i>`).join('')}</span></div>
-        </div>
+      <p class="kart-baslik">Şikâyetin alındı · ${h(tableId)}</p>
+      <div class="analiz-etiketler">
+        <span class="analiz-hap">Konu: ${h(KATEGORI[a.kategori] || KATEGORI.diger)}</span>
+        <span class="analiz-hap c-${cid}">Ciddiyet: ${CIDDIYET[cid] || CIDDIYET[1]}</span>
       </div>
       <p>${h(a.ozet)}</p>
-      <p class="soluk kucuk">Yapay zekâ analizi · Şikâyetin anonim olarak iletildi. Aynı masa için başka şikâyetler gelirse önce kullanıcı uyarılır, sonra görevli gelir.</p>
+      <p class="soluk kucuk">Yapay zekâ analizi. Şikâyetin anonim iletildi. Aynı masa için başka şikâyetler gelirse önce kullanıcı uyarılır, sonra görevli gelir.</p>
     </div>`;
     $('#sikayet-metin').value = '';
     toast('Şikâyetin gönderildi.', 'basari');
@@ -511,11 +750,16 @@ $('#sikayet-form').addEventListener('submit', async (e) => {
     hataGoster(err);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Gönder';
+    btn.textContent = 'Şikâyeti gönder';
   }
 });
 
 // ================= Bildirimler =================
+const TUR_AD = {
+  bilgi: 'Bilgi', mola_hatirlatma: 'Mola hatırlatması', mola_asim: 'Mola aşıldı', hala_burada: 'Hâlâ burada mısın?',
+  gurultu_uyari: 'Gürültü uyarısı', yandi: 'Rezervasyon yandı', otomatik_cikis: 'Otomatik çıkış',
+  supheli: 'Şüpheli masa', kontrol: 'Görevli kontrolü', masa_bosaldi: 'Masa boşaldı',
+};
 function bildirimCiz() {
   const liste = D.bildirimler;
   const enYeni = liste.reduce((m, b) => Math.max(m, Date.parse(b.zaman) || 0), 0);
@@ -527,16 +771,21 @@ function bildirimCiz() {
   const rozet = $('#bildirim-rozet');
   rozet.hidden = okunmamis === 0;
   rozet.textContent = okunmamis > 9 ? '9+' : String(okunmamis);
+  rozet.setAttribute('aria-label', `${okunmamis} okunmamış`);
 
   if (D.sekme !== 'bildirim') return;
   const esik = D.acilistaGorulen ?? 0;
-  $('#bildirim-liste').innerHTML = liste.length
+  const html = liste.length
     ? liste.map((b) => `<li class="bildirim t-${h(b.tur)} ${!b.okundu && Date.parse(b.zaman) > esik ? 'okunmamis' : ''}">
+        <span class="bildirim-tur">${h(TUR_AD[b.tur] || 'Bilgi')}</span>
         <span class="bildirim-mesaj">${h(b.mesaj)}</span>
-        <span class="bildirim-zaman">${h(goreliZaman(b.zaman))}${b.tableId ? ` · ${h(b.tableId)}` : ''}</span>
+        <span class="bildirim-zaman">${h(goreliZaman(b.zaman))}${b.tableId ? ` · Masa ${h(b.tableId)}` : ''}</span>
       </li>`).join('')
-    : '<li class="kart bos-durum"><div class="buyuk-ikon" aria-hidden="true">🔔</div><p class="soluk">Henüz bildirimin yok.</p></li>';
+    : '<li class="kart bos-durum"><p class="kart-baslik">Henüz bildirimin yok</p><p class="soluk">Mola hatırlatmaları ve uyarılar burada görünür.</p></li>';
+  const ul = $('#bildirim-liste');
+  if (ul.dataset.imza !== html) { ul.dataset.imza = html; ul.innerHTML = html; }
 }
 
 // ================= Başlat =================
+etiketleriCiz();
 if (kullaniciId()) uygulamaBaslat(); else girisGoster();

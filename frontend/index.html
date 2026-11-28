@@ -10,13 +10,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%231E3A8A%22/%3E%3Crect x=%229%22 y=%229%22 width=%2214%22 height=%2214%22 rx=%223%22 fill=%22%2316A34A%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ogrenci.css">
 </head>
-<body>
+<body class="ogrenci">
   <header class="ust">
     <div class="ust-ic">
       <div class="logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar</div>
       <div class="ust-sag" id="ust-sag" hidden>
-        <span id="ust-skor"></span>
+        <button type="button" class="skor-btn" id="ust-skor" aria-haspopup="dialog" aria-controls="guven-panel"></button>
         <button type="button" class="ust-ad" id="ust-ad" title="Kullanıcı değiştir"></button>
       </div>
     </div>
@@ -35,62 +36,55 @@
   <!-- Uygulama -->
   <main id="uygulama" class="sayfa" hidden>
     <!-- Harita -->
-    <section id="sekme-harita" aria-labelledby="baslik-harita">
-      <h1 class="gizli-etiket" id="baslik-harita">Harita</h1>
-      <div class="kart" id="doluluk-kart">
-        <div class="doluluk">
-          <div class="doluluk-yuzde" id="doluluk-yuzde">%–<small> dolu</small></div>
-          <div class="soluk kucuk sayi" id="doluluk-alt">– boş / – masa</div>
+    <section id="sekme-harita" class="ekran" aria-labelledby="ai-baslik">
+      <form class="ai-arama" id="ai-form" role="search" aria-busy="false">
+        <label class="ai-baslik" id="ai-baslik" for="ai-metin">Nasıl bir yer arıyorsun?</label>
+        <div class="ai-satir">
+          <input type="search" id="ai-metin" enterkeyhint="search" autocomplete="off"
+                 placeholder="ör. öğleden sonra, sessiz, prizli">
+          <button type="submit" class="ai-gonder" id="ai-btn">Öner</button>
         </div>
-        <div class="cubuk" aria-hidden="true"><span id="doluluk-cubuk" style="width:0"></span></div>
-      </div>
-
-      <div class="harita-kontrol" style="margin-top:16px">
-        <div class="segment" id="kat-secici" role="group" aria-label="Kat seçici">
-          <button type="button" data-deger="1">1. Kat</button>
-          <button type="button" data-deger="2">2. Kat</button>
+        <div class="etiketler" id="etiketler" role="group" aria-label="Hızlı etiketler: dokununca hemen öneri gelir">
+          <button type="button" class="etiket" data-etiket="priz" aria-pressed="false"><span aria-hidden="true">🔌</span> Prizli</button>
+          <button type="button" class="etiket" data-etiket="cam" aria-pressed="false"><span aria-hidden="true">🪟</span> Cam kenarı</button>
+          <button type="button" class="etiket" data-etiket="sessiz" aria-pressed="false"><span aria-hidden="true">🤫</span> Sessiz</button>
+          <button type="button" class="etiket" data-etiket="gunes" aria-pressed="false"><span aria-hidden="true">🌥️</span> Güneş almayan</button>
+          <button type="button" class="etiket" data-etiket="grup" aria-pressed="false" aria-controls="grup-secim"><span aria-hidden="true">👥</span> Grup</button>
         </div>
-        <div class="segment" id="gorunum-secici" role="group" aria-label="Görünüm">
-          <button type="button" data-deger="klasik">Klasik görünüm</button>
-          <button type="button" data-deger="yervar">YerVar görünümü</button>
-        </div>
-      </div>
-      <p class="klasik-satir" id="klasik-satir" style="margin-top:10px"></p>
-      <div id="kroki" style="margin-top:12px"></div>
-      <ul class="lejant" id="lejant" style="margin-top:12px"></ul>
-
-      <form class="kart ai-kutu" id="ai-form" style="margin-top:16px">
-        <h2 class="kart-baslik">✨ Yapay zekâya sor</h2>
-        <label class="alan">
-          <span>Nasıl bir masa istiyorsun?</span>
-          <textarea id="ai-metin" rows="2" placeholder="ör. sabah, güneş almayan, prizli bir masa"></textarea>
-        </label>
-        <div class="alan">
+        <div class="grup-secim" id="grup-secim" hidden>
           <span id="kisi-etiket">Kaç kişisiniz?</span>
           <div class="segment" id="kisi-secici" role="group" aria-labelledby="kisi-etiket">
-            <button type="button" data-deger="1">1</button>
-            <button type="button" data-deger="2">2</button>
-            <button type="button" data-deger="3">3</button>
-            <button type="button" data-deger="4">4</button>
+            <button type="button" data-deger="2">2 kişi</button>
+            <button type="button" data-deger="3">3 kişi</button>
+            <button type="button" data-deger="4">4 kişi</button>
           </div>
         </div>
-        <button type="submit" class="btn turkuaz tam" id="ai-btn">Öner</button>
-        <div class="ai-sonuc" id="ai-sonuc"></div>
       </form>
+
+      <div id="ai-sonuc" aria-live="polite"></div>
+
+      <p class="doluluk-satir" id="doluluk-satir"><span class="sayi">– boş masa</span></p>
+
+      <div class="segment kat-sekme" id="kat-secici" role="group" aria-label="Kat">
+        <button type="button" data-deger="1">1. Kat</button>
+        <button type="button" data-deger="2">2. Kat</button>
+      </div>
+      <ul class="lejant" id="lejant" aria-label="Renklerin anlamı"></ul>
+      <div id="kroki"></div>
     </section>
 
     <!-- Oturumum -->
-    <section id="sekme-oturum" aria-labelledby="baslik-oturum" hidden>
+    <section id="sekme-oturum" class="ekran" aria-labelledby="baslik-oturum" hidden>
       <h1 class="ekran-baslik" id="baslik-oturum">Oturumum</h1>
-      <div id="oturum-icerik" style="margin-top:16px"></div>
-      <div class="kart" id="skor-kart" style="margin-top:16px"></div>
+      <div id="oturum-icerik"></div>
+      <div id="skor-kart"></div>
     </section>
 
     <!-- Şikâyet -->
-    <section id="sekme-sikayet" aria-labelledby="baslik-sikayet" hidden>
+    <section id="sekme-sikayet" class="ekran" aria-labelledby="baslik-sikayet" hidden>
       <h1 class="ekran-baslik" id="baslik-sikayet">Şikâyet</h1>
-      <form class="kart" id="sikayet-form" style="margin-top:16px">
-        <p class="soluk kucuk">Çevrendeki bir masa seni rahatsız ediyorsa bildir. Şikâyetin anonimdir.</p>
+      <form class="kart" id="sikayet-form">
+        <p class="soluk kucuk">Çevrendeki bir masa seni rahatsız ediyorsa bildir. Şikâyetin anonimdir. Sadece masanda otururken şikâyet edebilirsin.</p>
         <div class="alan" id="yakin-alan" hidden>
           <span>Yakınındaki masalar</span>
           <div class="cip-satir" id="yakin-masalar"></div>
@@ -103,42 +97,39 @@
           <span>Ne oluyor?</span>
           <textarea id="sikayet-metin" rows="3" required placeholder="ör. yan masada sürekli telefonla konuşuyorlar"></textarea>
         </label>
-        <button type="submit" class="btn tam" id="sikayet-btn">Gönder</button>
+        <button type="submit" class="btn tam" id="sikayet-btn">Şikâyeti gönder</button>
       </form>
-      <div id="sikayet-sonuc" style="margin-top:16px"></div>
+      <div id="sikayet-sonuc"></div>
     </section>
 
     <!-- Bildirimler -->
-    <section id="sekme-bildirim" aria-labelledby="baslik-bildirim" hidden>
+    <section id="sekme-bildirim" class="ekran" aria-labelledby="baslik-bildirim" hidden>
       <h1 class="ekran-baslik" id="baslik-bildirim">Bildirimler</h1>
-      <ul class="bildirim-liste" id="bildirim-liste" style="margin-top:16px"></ul>
+      <ul class="bildirim-liste" id="bildirim-liste"></ul>
     </section>
   </main>
 
   <nav class="sekmeler" id="sekmeler" aria-label="Ana menü" hidden>
     <div class="sekmeler-ic">
-      <button type="button" class="sekme-btn" data-sekme="harita"><span class="ikon" aria-hidden="true">🗺</span>Harita</button>
-      <button type="button" class="sekme-btn" data-sekme="oturum"><span class="ikon" aria-hidden="true">⏱</span>Oturumum</button>
+      <button type="button" class="sekme-btn" data-sekme="harita"><span class="ikon" aria-hidden="true">🗺️</span>Harita</button>
+      <button type="button" class="sekme-btn" data-sekme="oturum"><span class="ikon" aria-hidden="true">⏱️</span>Oturumum</button>
       <button type="button" class="sekme-btn" data-sekme="sikayet"><span class="ikon" aria-hidden="true">📣</span>Şikâyet</button>
       <button type="button" class="sekme-btn" data-sekme="bildirim"><span class="ikon" aria-hidden="true">🔔</span>Bildirimler<span class="sekme-rozet" id="bildirim-rozet" hidden></span></button>
     </div>
   </nav>
 
-  <!-- Masa bilet paneli -->
-  <dialog class="alt-panel" id="bilet-panel" closedby="any" aria-labelledby="bilet-baslik">
-    <div class="bilet">
-      <div class="bilet-ust">
-        <div class="bilet-etiket" id="bilet-kat"></div>
-        <h1 class="bilet-kod" id="bilet-baslik"></h1>
-      </div>
-      <div class="bilet-yirtik"><i></i></div>
-      <div class="bilet-alt">
-        <ul class="ozellikler" id="bilet-ozellik"></ul>
-        <p class="soluk kucuk" id="bilet-not"></p>
-        <button type="button" class="btn tam" id="bilet-rezerve">Rezerve et</button>
-      </div>
-    </div>
-    <form method="dialog" class="panel-kapat"><button class="btn ikincil tam" value="">Vazgeç</button></form>
+  <!-- Masa kartı (alttan açılan) -->
+  <dialog class="sheet" id="masa-panel" closedby="any" aria-labelledby="masa-baslik">
+    <div class="sheet-tutamak" aria-hidden="true"></div>
+    <div id="masa-icerik"></div>
+    <form method="dialog" class="sheet-kapat"><button class="btn ikincil tam" value="">Kapat</button></form>
+  </dialog>
+
+  <!-- Güven skoru açıklaması -->
+  <dialog class="sheet" id="guven-panel" closedby="any" aria-labelledby="guven-baslik">
+    <div class="sheet-tutamak" aria-hidden="true"></div>
+    <div id="guven-icerik" tabindex="-1" autofocus></div>
+    <form method="dialog" class="sheet-kapat"><button class="btn ikincil tam" value="">Kapat</button></form>
   </dialog>
 
   <script type="module" src="app.js"></script>

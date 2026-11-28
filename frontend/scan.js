@@ -86,7 +86,7 @@ async function kapi() {
     } else {
       const o = c.oneriler || [];
       const liste = o.length ? `<div class="ai-sonuc" style="text-align:left"><p class="kart-baslik">Senin için boş masalar</p>${o.map((x) => `
-        <div class="oneri-kart"><div class="oneri-ust">${x.tableIds.map((id) => `<span class="masa-cip">${h(id)}</span>`).join('')}<span class="puan">${h(x.puan)} puan</span></div>
+        <div class="oneri-kart"><div class="oneri-ust">${x.tableIds.map((id) => `<span class="masa-cip">${h(id)}</span>`).join('')}<span class="puan">Uygunluk %${h(x.puan)}</span></div>
         <p class="oneri-neden">${h(x.neden)}</p></div>`).join('')}</div>` : '';
       sonuc(true, 'Hoş geldin!', 'Rezervasyonun yok; boş bir masaya otur ve masadaki QR\'ı okut.', liste);
     }

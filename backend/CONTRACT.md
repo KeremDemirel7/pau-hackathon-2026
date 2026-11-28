@@ -11,7 +11,10 @@ CLAUDE.md'deki HTTP API sözleşmesini tamamlar. Paralel çalışan ajanlar çak
 | `backend/rules.js` | Ajan A | Tüm sabitler + kural motoru |
 | `backend/clock.js` | Ajan A | `now()`, `skip(dakika)`, `resetClock()` |
 | `backend/ai.js`, `backend/ai.test.js` | Ajan C | Sadece aşağıdaki iki fonksiyon |
-| `frontend/**` (DESIGN.md hariç) | Ajan B | |
+| `frontend/kroki.js`, `frontend/style.css`, `frontend/api.js` | Orkestratör | Ortak katman (13:05 sadeleştirmeden beri dondurulmuş; değişiklik orkestratörden) |
+| `frontend/index.html`, `frontend/app.js`, `frontend/ogrenci.css` | Ajan 1 | Öğrenci uygulaması |
+| `frontend/staff.html`, `frontend/staff.js`, `frontend/staff.css` | Ajan 2 | Görevli paneli |
+| `frontend/scan.*`, `frontend/qr.*` | (ilk sürüm Ajan B) | |
 | `demo/**`, `README.md` | Ajan D | |
 
 Modül sistemi: **ESM** (`package.json` → `"type": "module"`), `import`/`export`. Node 22+. Yeni npm paketi yok.

@@ -9,125 +9,90 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%231E3A8A%22/%3E%3Crect x=%229%22 y=%229%22 width=%2214%22 height=%2214%22 rx=%223%22 fill=%22%2316A34A%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
-  <style>
-    .ust-ic.genis { max-width: 1440px; gap: 16px; }
-    .sim-saat { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px 14px; }
-    .sim-saat small { font-size: 12px; font-weight: 600; opacity: .75; margin-right: 6px; }
-    .zaman-grup { display: flex; align-items: center; gap: 6px; }
-    .cip-btn {
-      min-height: 48px; min-width: 52px; border-radius: 999px; border: 2px solid rgba(255,255,255,.5); background: transparent; color: #fff;
-      font-weight: 700; cursor: pointer; padding: 0 12px;
-    }
-    .cip-btn:hover { background: rgba(255,255,255,.12); }
-    .ust .btn.tehlike-ince { background: #fff; }
-    .ust .btn.onay { background: var(--dolu); color: #fff; }
-    .panel { max-width: 1440px; margin: 0 auto; padding: 20px 24px 40px; display: grid; gap: 20px; }
-
-    .deger {
-      border-radius: var(--radius); padding: 24px 32px; color: #fff;
-      background: linear-gradient(110deg, var(--lacivert) 0%, var(--lacivert-koyu) 35%, var(--turkuaz) 100%);
-      box-shadow: var(--golge-buyuk);
-      display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 16px 32px;
-    }
-    .deger-etiket { font-size: 20px; font-weight: 600; opacity: .9; }
-    .deger-sayi { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-    .deger-sayi small { font-size: 26px; font-weight: 700; letter-spacing: 0; opacity: .9; }
-    .deger-alt { display: flex; gap: 28px; }
-    .deger-alt div { display: grid; }
-    .deger-alt b { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
-    .deger-alt span { font-size: 13px; opacity: .85; }
-
-    .serit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .stat { background: #fff; border-radius: var(--radius); box-shadow: var(--golge); padding: 16px 20px; border-left: 5px solid var(--cizgi); }
-    .stat b { display: block; font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--lacivert-koyu); }
-    .stat span { color: var(--yazi-soluk); font-weight: 600; font-size: 14px; }
-    .stat.bos { border-left-color: var(--bos); }
-    .stat.molada { border-left-color: var(--molada); }
-    .stat.supheli { border-left-color: var(--supheli); }
-    .stat.supheli.aktif { background: #F3E8FF; }
-    .stat.supheli.aktif b { color: var(--supheli); }
-    .stat.dol { border-left-color: var(--lacivert); }
-
-    .ana { display: grid; grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 20px; align-items: start; }
-    .kroki-ust { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .katlar { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .katlar .kroki { aspect-ratio: 1 / 0.92; }
-    .katlar h3 { font-size: 15px; font-weight: 700; color: var(--yazi-soluk); margin-bottom: 6px; }
-    .masa-bilgi { min-height: 56px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .akis { position: sticky; top: 92px; max-height: calc(100vh - 112px); overflow: auto; }
-    .akis .bildirim-liste { margin-top: 12px; }
-    .bildirim-eylem { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-    .bildirim-eylem .btn { min-height: 40px; padding: 6px 10px; font-size: 13px; }
-    .bildirim-ust { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
-    .bildirim .masa-cip { cursor: pointer; white-space: nowrap; flex: none; }
-    @media (max-width: 1023px) {
-      .ana { grid-template-columns: 1fr; }
-      .serit { grid-template-columns: repeat(2, 1fr); }
-      .deger { grid-template-columns: 1fr; }
-      .akis { position: static; max-height: none; }
-      .ust-ic.genis { flex-wrap: wrap; }
-    }
-    @media (max-width: 640px) { .katlar { grid-template-columns: 1fr; } .deger-sayi { font-size: 48px; } .panel { padding: 16px; } }
-  </style>
+  <link rel="stylesheet" href="staff.css">
 </head>
-<body>
+<body class="gorevli-sayfa">
   <header class="ust">
     <div class="ust-ic genis">
       <div class="logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar · Görevli Paneli</div>
-      <div class="sim-saat" aria-live="off"><small>Simülasyon saati</small><span id="sim-saat">--:--:--</span></div>
+      <div class="sim-saat"><small>Simülasyon saati</small><span id="sim-saat">--:--:--</span></div>
       <div class="ust-sag">
-        <div class="zaman-grup">
-          <button type="button" class="btn turkuaz" data-dakika="10">+10 dk zamanı hızlandır</button>
-          <button type="button" class="cip-btn" data-dakika="30" aria-label="30 dakika hızlandır">+30</button>
-          <button type="button" class="cip-btn" data-dakika="60" aria-label="60 dakika hızlandır">+60</button>
+        <button type="button" class="demo-tetik" id="demo-tetik" commandfor="demo-menu" command="toggle-popover" aria-expanded="false">
+          🎬 Demo kontrolleri <span class="ok" aria-hidden="true">▾</span>
+        </button>
+        <div id="demo-menu" class="demo-menu" popover="auto" aria-labelledby="demo-tetik">
+          <p class="menu-baslik" id="zaman-baslik">Zamanı hızlandır</p>
+          <p class="menu-aciklama">Simülasyon saatini ileri alır; süresi dolan rezervasyonlar ve molalar hemen işlenir.</p>
+          <div class="zaman-grup" role="group" aria-labelledby="zaman-baslik">
+            <button type="button" class="btn turkuaz" data-dakika="10" aria-label="10 dakika zamanı hızlandır">+10 dk</button>
+            <button type="button" class="btn ikincil" data-dakika="30" aria-label="30 dakika zamanı hızlandır">+30 dk</button>
+            <button type="button" class="btn ikincil" data-dakika="60" aria-label="60 dakika zamanı hızlandır">+60 dk</button>
+          </div>
+          <hr>
+          <p class="menu-baslik">Demoyu baştan başlat</p>
+          <p class="menu-aciklama">Masalar, oturumlar, bildirimler ve saat başlangıç hâline döner.</p>
+          <button type="button" class="btn tehlike-ince tam" id="sifirla">Sıfırla</button>
         </div>
-        <button type="button" class="btn tehlike-ince" id="sifirla">Sıfırla</button>
       </div>
     </div>
   </header>
 
   <main class="panel">
-    <section class="deger" aria-label="Bugünün değeri">
-      <div>
+    <section class="deger" aria-label="Bugünün özeti">
+      <div class="deger-ana">
         <div class="deger-etiket">Bugün işgalden kurtarılan</div>
         <div class="deger-sayi"><span id="kurtarilan">0</span> <small>masa-saat</small></div>
       </div>
-      <div class="deger-alt">
-        <div><b id="yanan">0</b><span>Yanan rezervasyon</span></div>
-        <div><b id="otomatik">0</b><span>Otomatik boşaltma</span></div>
-        <div><b id="uyari">0</b><span>Aktif uyarı</span></div>
-      </div>
-    </section>
-
-    <section class="serit" aria-label="Anlık durum">
-      <div class="stat dol"><b id="s-doluluk">%–</b><span>Doluluk</span></div>
-      <div class="stat bos"><b id="s-bos">–</b><span>Boş masa</span></div>
-      <div class="stat molada"><b id="s-molada">–</b><span>Molada</span></div>
-      <div class="stat supheli" id="s-supheli-kart"><b id="s-supheli">–</b><span>Şüpheli</span></div>
+      <ul class="ozet" aria-label="Anlık durum">
+        <li><b id="o-dolu">%–</b><span>dolu</span></li>
+        <li><b id="o-bos">–</b><span>boş masa</span></li>
+        <li><b id="o-molada">–</b><span>molada</span></li>
+        <li><b id="o-supheli">–</b><span>şüpheli (eşya var, kişi yok)</span></li>
+        <li><b id="o-yanan">0</b><span>yanan rezervasyon</span></li>
+        <li><b id="o-otomatik">0</b><span>otomatik boşaltma</span></li>
+      </ul>
     </section>
 
     <div class="ana">
-      <section class="kart" aria-labelledby="kroki-baslik">
-        <div class="kroki-ust">
+      <section class="kart harita-kart" aria-labelledby="kroki-baslik">
+        <div class="harita-ust">
           <h2 class="kart-baslik" id="kroki-baslik">Canlı kat planı</h2>
+          <div class="segment" id="kat-secici" role="group" aria-label="Kat">
+            <button type="button" data-deger="1">1. Kat</button>
+            <button type="button" data-deger="2">2. Kat</button>
+          </div>
           <div class="segment" id="gorunum-secici" role="group" aria-label="Görünüm">
             <button type="button" data-deger="klasik">Klasik görünüm</button>
             <button type="button" data-deger="yervar">YerVar görünümü</button>
           </div>
         </div>
         <p class="klasik-satir" id="klasik-satir"></p>
-        <div class="katlar">
-          <div><h3>1. Kat</h3><div id="kroki-1"></div></div>
-          <div><h3>2. Kat</h3><div id="kroki-2"></div></div>
-        </div>
-        <ul class="lejant" id="lejant"></ul>
-        <div class="masa-bilgi bilgi-kutu" id="masa-bilgi">Ayrıntı için bir masaya tıkla.</div>
+        <ul class="lejant" id="lejant" aria-label="Renklerin anlamı"></ul>
+        <div id="kroki" class="kroki-kap"></div>
       </section>
 
-      <section class="kart akis" aria-labelledby="akis-baslik">
-        <h2 class="kart-baslik" id="akis-baslik">Bildirim akışı</h2>
-        <ul class="bildirim-liste" id="bildirimler"></ul>
-      </section>
+      <div class="sag-sutun">
+        <section class="kart detay" id="detay" aria-labelledby="detay-baslik" aria-live="polite">
+          <h2 class="kart-baslik" id="detay-baslik">Masa detayı</h2>
+          <p class="soluk">Ayrıntı görmek için haritada bir masaya tıkla.</p>
+        </section>
+
+        <section class="kart akis" aria-labelledby="akis-baslik">
+          <div class="akis-ust">
+            <h2 class="kart-baslik" id="akis-baslik">Bildirim akışı</h2>
+            <div class="segment kucuk-segment" id="akis-filtre" role="group" aria-label="Bildirim filtresi">
+              <button type="button" data-deger="tumu">Tümü</button>
+              <button type="button" data-deger="aksiyon">Aksiyon gerekenler <span id="aksiyon-sayi" class="sayi"></span></button>
+            </div>
+          </div>
+          <ul class="oncelik-lejant" aria-label="Bildirim renklerinin anlamı">
+            <li><i class="oncelik-renk kirmizi" aria-hidden="true"></i>Kırmızı: görevli gitmeli</li>
+            <li><i class="oncelik-renk turuncu" aria-hidden="true"></i>Turuncu: uyarı</li>
+            <li><i class="oncelik-renk gri" aria-hidden="true"></i>Gri: bilgi</li>
+          </ul>
+          <ul class="bildirim-liste" id="bildirimler"></ul>
+        </section>
+      </div>
     </div>
   </main>
 
