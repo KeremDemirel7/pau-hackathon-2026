@@ -132,3 +132,64 @@ export async function analyzeComplaint(metin)
 - Kimlik: `x-user-id` yoksa/bilinmiyorsa kullanıcı gerektiren endpoint'ler 401. `GET /api/users`, `GET /api/tables`, `GET /api/notifications?rol=gorevli`, `/api/staff/*`, `/api/admin/*` başlıksız çalışır.
 - `POST /api/scan/entrance` rezervasyonsuz kullanıcı için `tableId: null`, `durum: "iceride"` olan yeni Session açar; ardından `POST /api/scan/table` boş bir masaya oturtur. Konum `{lat:null,lng:null}` gelebilir; `SIMULATE_LOCATION !== "1"` ise 403 "Konum doğrulanamadı".
 - `GET /api/notifications` en yeni önce sıralı.
+
+---
+
+## A Blok (13:55) — BAĞLAYICI. Bu bölüm eski kurallarla çelişirse bu bölüm geçerlidir.
+
+Sahiplik (13:55–14:15): **Ajan A** `backend/rules.js, data.js, server.js` · **Ajan B** `frontend/app.js, index.html, ogrenci.css, kroki.js, scan.js, style.css` · **Ajan C** `frontend/staff.html, staff.js, staff.css`. `ai.js, ranking.js, filters.js, ai.test.js` DOKUNULMAZ (AI aynen kalır; `node --test backend/ai.test.js` geçmeye devam etmeli).
+
+### Veri
+- 40 masa `A-1…A-40`, hepsi `kat: 1`. Yerleşim 8 sütun × 5 satır: sütun c (0–7), satır r (0–4), `id = A-(r*8+c+1)`, `x = 8 + c*12`, `y = 10 + r*19` (yüzde). Sütun 0 → `pencereYonu:'bati', camKenari:true`; sütun 7 → `'dogu'`, camKenari; satır 0 (sütun 1–6) → `'kuzey'`, camKenari; diğerleri `pencereYonu:null`. `bolge:'sessiz'` = satır 0–1 ve sütun 0–3, diğerleri `'normal'`. `priz`: çift sütunlar + cam kenarı masalarının yarısı (çeşitli olsun). Geriye uyum (AI): `cephe = pencereYonu || 'ic'`, `sessizBolge = bolge==='sessiz'`.
+- Kapı: güney duvarın ortası (kroki "🚪 Giriş"). Başlangıçta ~%45 dolu (karışık dolu/rezerve/molada); u1 (Ayşe, 100) ve u8 (Misafir Jüri, 100) boşta. Skorlar çeşitli (u4 ~65, u6 ~45 gibi) ki kademeler görünsün. Seed'de başka kullanıcıların bulunduğu masalar u2–u7'ye ait olsun; ayrıca masa sahibi olmayan "dolu" masalar için hayali kullanıcılar gerekmez (durum alanı yeterli).
+- `Table.durum`: `bos | rezerve | dolu | molada` (rezerve = rezervasyon var ya da kapıdan girdi ama masaya oturmadı). `Table.kullaniciAd` (görevli detayı için).
+
+### Konum (sunucu durumu, sıfırlamada `salonda`)
+`GET /api/admin/location` → `{ mod }`; `POST {mod:"salonda"|"evde"|"kapali"}`. salonda: kapı kabul · evde: kapı GİRİŞİ 403 `"Kütüphanede değilsin: konumun salondan uzak (≤ 75 m olmalı)."` · kapali: kontrol yok.
+
+### Kapı QR'ı — `POST /api/scan/door {lat,lng}` (konum kontrolü sadece GİRİŞ'te)
+- Aktif oturum yok → rezervasyonsuz giriş: yeni Session `{durum:'iceride', tableId:null, sonGecerlilik: now+10dk}` → `{islem:'giris', session, oneriler}` (oneriler = `rankTables({tables, filtre: BOS_FILTRE, now}).oneriler`).
+- `rezerve` → `iceride`, `kapiZamani=now`, `sonGecerlilik = now+10dk` → `{islem:'giris', session}`.
+- `molada` → `{islem:'donus', session}` (durum değişmez; masa QR'ı molayı bitirir).
+- `oturuyor` → `{islem:'cikis_menu', session}`; frontend 3 butonu gösterir → `POST /api/scan/exit {tur:'yemek'|'ihtiyac'|'cikis'}`.
+- `iceride` → `{islem:'giris', session}` (tekrar okutma zararsız).
+- Eski `/api/scan/entrance` = `/api/scan/door`'un giriş kısmı (geriye uyum), `/api/scan/return` = `/api/scan/table`.
+
+### Masa QR'ı — `POST /api/scan/table {tableId}`
+`iceride` + (rezervasyon masası ya da rezervasyonsuzsa boş masa) + `now ≤ sonGecerlilik` → `oturuyor` (rezervasyonsuz oturumda `sureSaat=2`). `molada` + kendi masası → `oturuyor` (mola biter). Kapıdan 10 dk içinde okutulmazsa oturum `bitti`, masa boşalır (puan yok, öğrenciye `masa_qr_suresi`).
+
+### Rezervasyon — `POST /api/reservations {tableIds, tur:'anlik'|'onceden', baslangic?, sureSaat:1–4}`
+- anlik: `baslangic = now`. onceden: skor ≥ 80 şart (yoksa 403 "Önceden rezervasyon sadece 80–100 puan için."), simülasyon gününde 1 kez (409), `baslangic` > now ve aynı gün.
+- `cezaBitis > now` → 403 `"Rezervasyon yasağın var: HH:MM'e kadar."`. Aktif oturum varsa 409. `sureSaat` yoksa 2.
+- `oturumBitis = baslangic + sureSaat`. Yanma: `baslangic + 20 dk` geçti ve `kapiZamani` yok → `yandi`, −5 "Rezervasyona gelmedi", yasak; öğrenciye `rezervasyon_yandi`, görevliye `yanma_bilgi` ("A-12 rezervasyonu yandı (Ayşe), masa boşaltıldı.").
+- Önceden rezervasyonun masası hemen `rezerve` görünür (basit).
+- Oturum süresi dolunca (`oturumBitis`) oturum `bitti` + `oturum_bitti` bildirimi; sorunsuzsa +2.
+
+### Mola — `POST /api/scan/exit {tur}` (sadece `oturuyor` iken)
+- `yemek`: 60 dk, oturumda 1 kez (`yemekMolasiKullanildi`). `ihtiyac`: 15 dk; `sonrakiIhtiyacMolasi` (= mola başlangıcı + 60 dk) gelmeden 409 `"Sonraki ihtiyaç molası hakkı: HH:MM"`. `cikis`: oturum `bitti`, sorunsuzsa +2 "Sorunsuz oturum".
+- `POST /api/session/extend {tur:'mola'}`: sadece molada, her molada 1 kez, +15 dk, −1 "Mola uzatma" (yasak YOK). Cevap `{session, user}`.
+- Bitime 5 dk kala öğrenciye `mola_hatirlatma` (1 kez). `molaBitis + 5 dk` geçti → oturum `bitti`, masa `bos`, −5 "Mola aşımı", yasak; öğrenciye `mola_asim`; görevliye `esya_olabilir` ("A-12: mola aşıldı, masa boşaltıldı — masada eşya olabilir.", tableId).
+
+### Güven skoru — `rules.js` tek yer
+`PUAN = { gelmeme:-5, molaAsimi:-5, molaUzatma:-1, sikayetDogrulandi:-10, sorunsuzOturum:+2 }`, 0–100 kırp. `puanDegistir(user, degisim, sebep)` → `user.puanGecmisi.unshift({zaman, degisim, sebep, skor})`; degisim<0 ve uzatma değilse `cezaBitis = now + kademe(yeniSkor).yasakDk`. Sorunlu olay olan oturum (`session.sorunVar`) +2 almaz. Seed kullanıcılara 1–3 satırlık örnek puan geçmişi konabilir.
+`KADEMELER = [{ad:'Güvenilir',min:80,max:100,yasakDk:30},{ad:'İyi',min:60,max:79,yasakDk:50},{ad:'Orta',min:40,max:59,yasakDk:90},{ad:'Düşük',min:20,max:39,yasakDk:240},{ad:'Kritik',min:0,max:19,yasakDk:720}]`. `User.kademe` = skorun kademesi; `User.sonrakiKademeIcin` = bir üst kademenin `min − skor` (en üstteyse null); `User.seviye = kademe.ad`.
+
+### Şikâyet — `POST /api/complaints {tableId, kategori, metin?}`
+- Şikâyet eden `oturuyor` olmalı (409 `"Şikâyet için masanda oturuyor olmalısın."`); hedef masa `dolu|molada` ve başkasının; kendi masası 400.
+- Ağırlık = şikâyetçinin skoru/100. Hedef masanın son 15 dk'lık `bekliyor` grubuna eklenir (yoksa yeni grup); aynı kişi grupta 1 kez (409 `"Bu masayı zaten şikâyet ettin."`).
+- Grup toplamı ≥ 2 (ilk kez) → masadaki öğrenciye `sikayet_uyari` ("Masandan Gürültü şikâyeti geldi. Lütfen çevreni rahatsız etme."). ≥ 4 (ilk kez) → görevliye `kontrole_git` (tableId, mesaj: "A-12 kontrole git: Gürültü, Telefon (4 kişi) — <AI özet>").
+- `metin` varsa `ai.analyzeComplaint` → `ozet` (yoksa kategori adı). Cevap `{ ok, analiz:{kategori, ciddiyet, ozet}, grup:{toplamAgirlik, sayi} }`.
+- `GET /api/staff/complaints` → tüm gruplar (yeni önce): `{id, tableId, kategoriler, toplamAgirlik, sayi, ozet, zaman, durum, kullaniciAd}`. `POST /api/staff/complaints/:id/resolve {karar}`: `dogrula` → masadakine −10 "Doğrulanmış şikâyet" + yasak + `sikayet_dogrulandi`; `sorun_yok` → masadakine `sikayet_kapandi` ("Hakkındaki şikâyet incelendi, sorun bulunmadı."). İlgili `kontrole_git` bildirimi `cozuldu=true`. Masadaki kişi artık yoksa da çalışsın (puan son oturan kullanıcıya).
+- Kategori adları: gurultu "Gürültü", telefon "Telefon", yemek "Yemek", masa_isgali "Masa işgali", diger "Diğer".
+
+### Bildirim türleri (`Notification.tur`)
+Öğrenci: `rezervasyon_yandi, masa_qr_suresi, mola_hatirlatma, mola_asim, sikayet_uyari, sikayet_dogrulandi, sikayet_kapandi, oturum_bitti`. Görevli (`rol:'gorevli'`): `yanma_bilgi` (bilgi, aksiyon yok), `esya_olabilir` (orta; aksiyon `POST /api/staff/notifications/:id/resolve {aksiyon:'kontrol_edildi'}`), `kontrole_git` (yüksek; çözüm şikâyet kuyruğundan). Hepsinde `tableId` (varsa), `mesaj` Türkçe tam cümle.
+
+### Kroki API (kroki.js — Ajan B yazar, Ajan C kullanır)
+- `krokiCiz(el, { tables, mod:'ogrenci'|'gorevli', seciliIds, oneriIds, benimIds, tiklanabilir, onMasa })` — tek salon, `kat` parametresi YOK (verilirse yok sayılır). Masa sınıfı her iki modda `bos|rezerve|dolu|molada` (aynı renkler); `benimIds` → ek sınıf `benim` (kalın lacivert çerçeve), `oneriIds` → `oneri` parlama.
+- `lejantCiz(ul, { mod, oneriVar })` — her zaman 4 renk: Boş · Rezerve · Dolu · Molada (+ öğrenci modunda "Senin masan (çerçeveli)", oneriVar ise "Yapay zekâ önerisi").
+- `masaEtiketi(t)` → 'Boş'|'Rezerve'|'Dolu'|'Molada'; `ozellikListesi/ozellikMetni` korunur (`pencereYonu`, `bolge`). `gorunumAl/gorunumYaz/klasikSatiri/segmentBagla` export'ları kalır (staff kırılmasın).
+- Renkler `style.css`'te: `--bos #16A34A`, `--rezerve #2563EB`, `--dolu #DC2626`, `--molada #EAB308` (sarı üstünde koyu yazı).
+
+### Görevli Demo menüsü (Ajan C)
+⏩ Zamanı ileri sar: 5 / 20 / 60 dk (`/api/admin/time-skip`) · 📍 Konum: Salonda / Evde / Kapalı (`/api/admin/location`, seçili olan işaretli) · 👤 Öğrenci olarak aç: kullanıcı listesi → `localStorage['yervar.userId']=id` + `window.open('/#oturum', 'ogrenci')` · ↺ Sıfırla. Şikâyet kuyruğu: grup kartları (masa, kategoriler, toplam ağırlık "2,4 / 4", kişi sayısı, AI özet, zaman) + **Doğrula (−10)** / **Sorun yok**. Panel 3 sn'de bir yoklar.
