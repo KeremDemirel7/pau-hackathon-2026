@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Bu dosya, bu repoda çalışan Claude Code ajanlarına yol gösterir. İki kişilik ekibiz ve iki ayrı bilgisayarda iki ayrı Claude ile aynı repo üzerinde çalışıyoruz. Bu dosya ortak sözleşmemizdir; değiştirince commit + push yapın.
+Bu dosya, bu repoda çalışan Claude Code ajanına yol gösterir. İki kişilik ekibiz ama **tüm kodu tek kişi (Kaan) tek bilgisayarda, tek Claude Code ile yazıyor.** Bu dosya ortak sözleşmemizdir; değiştirince commit + push yapın.
 
 ## Proje: PAÜ Kütüphane Otomasyonu (çalışma adı: **YerVar**)
 
@@ -55,10 +55,9 @@ Bu dosya, bu repoda çalışan Claude Code ajanlarına yol gösterir. İki kişi
 
 ## Ekip ve sorumluluklar
 
-- **Kerem:** `backend/` — veri (bellekte + örnek veri), kural motoru, zamanlayıcı, tüm API'ler, Gemini entegrasyonu.
-- **Kaan:** `frontend/` — öğrenci uygulaması (mobil öncelikli), QR sayfaları, görevli paneli, sunum.
-- Kendi klasörünüzün dışındaki dosyaları değiştirmeden önce ekip arkadaşına haber verin.
-- Frontend, backend hazır olmadan `frontend/mock.js` ile sahte veriyle çalışabilir; API sözleşmesine birebir uyar.
+- **Kaan:** tüm kod — `backend/` ve `frontend/` (tek proje, tek kişi). Tasarım kararlarını Kaan verir: Claude Code arayüz tasarımı (renk, tema, yerleşim, ekran yapısı) konusunda kod yazmadan önce Kaan'a kısa, numaralı seçeneklerle sorar.
+- **Kerem:** sunum (3 dk), demo senaryosu ve provası, test etme, QR'ların hazırlanması, Gemini API anahtarı. Kerem koda dokunmaz; dokunması gerekirse önce Kaan'a haber verir.
+- Tek kişi yazdığı için mock'a gerek yok: önce backend'in ilgili endpoint'i, hemen ardından onu kullanan ekran (dikey dilimler halinde ilerle).
 
 ## Teknoloji ve komutlar
 
@@ -111,15 +110,18 @@ Sözleşmede olmayan bir alan adı ya da endpoint uydurmayın. Değişiklik gere
 
 ## Yol haritası (son commit 14:45, kesin sınır 15:00)
 
-| Saat | Kerem (backend) | Kaan (frontend + sunum) |
+| Saat | Kaan (tüm kod) | Kerem (sunum + test) |
 |---|---|---|
-| 12:15–12:45 | Örnek veri (2 kat, ~30 masa), `rules.js`, `now()`/time-skip, GET tables/users/me | `mock.js`, kat planı (renkli masalar), giriş ekranı, doluluk oranı |
-| 12:45–13:30 | Rezervasyon, yanma + ceza, scan entrance/table/exit/return, mola, otomatik çıkış, güven skoru | Rezervasyon akışı, QR sayfaları (`scan.html`, `qr.html`), mola ekranı, bildirim kutusu, güven skoru göstergesi |
-| 13:30–14:00 | Şikâyet kuralı + Gemini analizi, AI masa/grup önerisi + kural tabanlı yedek, bildirimler | AI öneri arayüzü (metin kutusu + grup sayısı, önerilen masalar parlar), şikâyet ekranı, görevli paneli |
-| 14:00–14:20 | **Entegrasyon:** mock'tan gerçek API'ye geçiş, uçtan uca demo akışı | aynı |
-| 14:20–14:30 | Hata düzeltme | Hata düzeltme, ekran görüntüsü/yedek video |
-| **14:30** | **Kod donması — yeni özellik yok** | Sunum (3 dk: problem, çözüm, AI, değer) |
+| 12:15–12:30 | Tasarım kararları (Claude Code sorar) + örnek veri (2 kat, ~30 masa), `rules.js`, `now()`/time-skip | Gemini API anahtarı, demo senaryosu taslağı |
+| 12:30–13:00 | **Dilim 1:** GET tables/users/me + giriş ekranı + kat planı (renkli masalar, doluluk oranı) | Sunum iskeleti (problem, çözüm, AI, değer) |
+| 13:00–13:35 | **Dilim 2:** rezervasyon, yanma + ceza, scan entrance/table/exit/return, mola, otomatik çıkış, güven skoru + bunların ekranları (`scan.html`, `qr.html`, mola, bildirim, skor) | Her biten dilimi telefonda test, hataları Kaan'a bildir |
+| 13:35–14:05 | **Dilim 3 (AI):** masa/grup önerisi + şikâyet analizi (Gemini + kural tabanlı yedek) + ekranları | QR'ları yazdır/hazırla, ekran görüntüleri |
+| 14:05–14:20 | **Dilim 4:** görevli paneli + "zamanı hızlandır" | Uçtan uca demo provası |
+| 14:20–14:30 | Hata düzeltme | Yedek ekran kaydı |
+| **14:30** | **Kod donması — yeni özellik yok** | Sunum son hali |
 | **14:45** | **Son commit + push, GitHub'da kontrol** | Prova |
+
+Her dilim bittiğinde çalışır durumda commit + push. Süre yetmezse öncelik sırası: Dilim 1 → 2 → 3 (AI) → 4; grup önerisi en son.
 
 Zaman kalırsa: bekleme listesi, engelli masaları, dinamik QR.
 
