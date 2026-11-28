@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YerVar QR Kodları</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%231E3A8A%22/%3E%3Crect x=%229%22 y=%229%22 width=%2214%22 height=%2214%22 rx=%223%22 fill=%22%2316A34A%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .qr-sayfa { max-width: 1000px; margin: 0 auto; padding: 20px 16px 40px; }
+    .qr-ayar { display: grid; gap: 10px; }
+    .qr-ayar-satir { display: flex; gap: 10px; flex-wrap: wrap; }
+    .qr-ayar-satir input { flex: 1 1 240px; }
+    .qr-izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 20px; }
+    .qr-kart {
+      background: #fff; border-radius: var(--radius); box-shadow: var(--golge); padding: 14px; text-align: center;
+      break-inside: avoid; page-break-inside: avoid; border: 2px solid var(--cizgi);
+    }
+    .qr-kart.ozel { border-color: var(--lacivert); }
+    .qr-kart img { width: 100%; max-width: 200px; aspect-ratio: 1; image-rendering: pixelated; display: block; margin: 0 auto; }
+    .qr-kart h2 { font-size: 22px; font-weight: 800; color: var(--lacivert-koyu); margin-top: 8px; }
+    .qr-kart p { font-size: 12px; color: var(--yazi-soluk); }
+    .qr-kart .qr-url { font-size: 10px; word-break: break-all; margin-top: 4px; }
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      body { background: #fff; }
+      .ust, .qr-ayar, .qr-bas { display: none !important; }
+      .qr-sayfa { padding: 0; max-width: none; }
+      .qr-izgara { grid-template-columns: repeat(3, 1fr); gap: 8mm; margin: 0; }
+      .qr-kart { box-shadow: none; border: 1.5px solid #CBD5E1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="ust"><div class="ust-ic" style="max-width:1000px"><div class="logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar · QR kodları</div></div></header>
+  <main class="qr-sayfa">
+    <div class="kart qr-ayar">
+      <h1 class="kart-baslik qr-bas">Yazdırılacak QR kodları</h1>
+      <label class="alan" for="taban">
+        <span>Sunucu adresi (telefonlar bu adrese bağlanır, ör. http://192.168.1.20:3000)</span>
+      </label>
+      <div class="qr-ayar-satir">
+        <input type="url" id="taban" inputmode="url" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn ikincil" id="varsayilan">Bu adresi kullan</button>
+        <button type="button" class="btn" id="yazdir">Yazdır</button>
+      </div>
+      <p class="soluk kucuk" id="durum"></p>
+    </div>
+    <div class="qr-izgara" id="izgara"></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script type="module" src="qr.js"></script>
+</body>
+</html>
