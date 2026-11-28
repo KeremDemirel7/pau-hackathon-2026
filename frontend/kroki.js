@@ -1,85 +1,97 @@
 // YerVar — kat planı (kroki) çizimi. Öğrenci (index.html) ve görevli (staff.html) sayfası paylaşır.
-import { depo, h, MASA_DURUM } from './api.js';
+// İki mod:
+//   mod: 'ogrenci' → 3 durum: Boş (yeşil) · Dolu (gri; rezerve/dolu/molada/şüpheli hepsi) · Senin masan / seçimin (mavi)
+//   mod: 'gorevli' → gorunum 'yervar': Boş · Rezerve · Dolu · Molada · Şüpheli (eşya var, kişi yok)
+//                    gorunum 'klasik': Boş · Dolu görünüyor (sistemsiz kütüphane böyle görür)
+// AI önerisi her iki modda ayrıca parlama efektiyle (sınıf: oneri) gösterilir.
+import { depo, h } from './api.js';
 
 const GORUNUM = 'yervar.gorunum';
 export const gorunumAl = () => (depo.al(GORUNUM) === 'klasik' ? 'klasik' : 'yervar');
 export const gorunumYaz = (g) => depo.yaz(GORUNUM, g);
 
-// Masanın görünüme göre renk sınıfı
-export function masaSinifi(t, gorunum) {
+const CEPHE_AD = { dogu: 'Doğu', bati: 'Batı', kuzey: 'Kuzey', guney: 'Güney' };
+
+/** Masanın renk sınıfı (mod + görünüm + kullanıcının masaları) */
+export function masaSinifi(t, { mod = 'gorevli', gorunum = 'yervar', benim = false } = {}) {
+  if (mod === 'ogrenci') {
+    if (benim) return 'benim';
+    return t.durum === 'bos' ? 'bos' : 'dolu-gri';
+  }
   if (gorunum === 'klasik') return t.durum === 'bos' ? 'bos' : 'dolu';
-  if (t.durum === 'supheli') return 'supheli';
-  if (t.esyaliBos) return 'esyali';
-  return t.durum;
+  if (t.durum === 'supheli' || t.esyaliBos) return 'supheli';
+  return t.durum; // bos | rezerve | dolu | molada
 }
 
-export function masaEtiketi(t, gorunum = 'yervar') {
-  if (gorunum === 'klasik') return t.durum === 'bos' ? 'Boş' : 'Dolu';
-  if (t.durum === 'supheli') return 'Şüpheli (eşyalı boş)';
-  if (t.esyaliBos) return 'Eşyalı boş';
-  return MASA_DURUM[t.durum] || t.durum;
+/** Masanın durumunun yazılı adı (mod'a göre) */
+export function masaEtiketi(t, { mod = 'gorevli', gorunum = 'yervar', benim = false } = {}) {
+  if (mod === 'ogrenci') {
+    if (benim) return 'Senin masan';
+    return t.durum === 'bos' ? 'Boş' : 'Dolu';
+  }
+  if (gorunum === 'klasik') return t.durum === 'bos' ? 'Boş' : 'Dolu görünüyor';
+  if (t.durum === 'supheli' || t.esyaliBos) return 'Şüpheli (eşya var, kişi yok)';
+  return { bos: 'Boş', rezerve: 'Rezerve', dolu: 'Dolu', molada: 'Molada' }[t.durum] || t.durum;
 }
 
+/** Masa özellikleri, yazıyla: ["Sessiz bölge", "Prizli", "Cam kenarı (Doğu)", "Şu an güneş almıyor"] */
 export function ozellikListesi(t) {
   const o = [];
-  if (t.priz) o.push('⚡ Priz');
-  if (t.camKenari) o.push('🪟 Cam kenarı');
-  if (t.gunesli) o.push('☀ Şu an güneşli');
-  if (t.sessizBolge) o.push('🤫 Sessiz bölge');
+  if (t.sessizBolge) o.push('Sessiz bölge');
+  if (t.priz) o.push('Prizli');
+  if (t.camKenari) o.push(CEPHE_AD[t.cephe] ? `Cam kenarı (${CEPHE_AD[t.cephe]})` : 'Cam kenarı');
+  o.push(t.gunesli ? 'Şu an güneş alıyor' : 'Şu an güneş almıyor');
   return o;
 }
-
-const CEPHE_KISA = { kuzey: 'k', guney: 'g', dogu: 'd', bati: 'b' };
+/** "Sessiz bölge · Prizli · Cam kenarı (Doğu) · Şu an güneş almıyor" */
+export const ozellikMetni = (t) => ozellikListesi(t).join(' · ');
 
 /**
  * Bir katın krokisini `el` içine çizer.
  * @param {HTMLElement} el
- * @param {{tables: object[], kat: number, gorunum: string, seciliIds?: string[], oneriIds?: string[],
- *          benimIds?: string[], tiklanabilir?: (t)=>boolean, onMasa?: (t)=>void}} o
+ * @param {{tables: object[], kat: number, mod?: 'ogrenci'|'gorevli', gorunum?: 'yervar'|'klasik',
+ *          seciliIds?: string[], oneriIds?: string[], benimIds?: string[],
+ *          tiklanabilir?: (t)=>boolean, onMasa?: (t)=>void}} o
  */
 export function krokiCiz(el, o) {
-  const { kat, gorunum } = o;
+  const { kat, mod = 'gorevli', gorunum = 'yervar' } = o;
   const masalar = o.tables.filter((t) => t.kat === kat);
   const secili = new Set(o.seciliIds || []);
   const oneri = new Set(o.oneriIds || []);
   const benim = new Set(o.benimIds || []);
   const tiklanabilir = o.tiklanabilir || (() => true);
 
-  // Cam kenarı duvarlar: o katta camKenari masası olan cepheler
-  const camlar = new Set(masalar.filter((t) => t.camKenari && CEPHE_KISA[t.cephe]).map((t) => t.cephe));
+  // Pencere tarafları: o katta cam kenarı masası olan cepheler
+  const camlar = [...new Set(masalar.filter((t) => t.camKenari && CEPHE_AD[t.cephe]).map((t) => t.cephe))];
 
-  // Sessiz bölge: sessizBolge masalarının sınır kutusu (+ pay)
+  // Sessiz bölge alanı: sessizBolge masalarının sınır kutusu (+ pay)
   let sessizHtml = '';
   const sessiz = masalar.filter((t) => t.sessizBolge);
   if (sessiz.length) {
     const pay = 7;
     const x1 = Math.max(-4, Math.min(...sessiz.map((t) => t.x)) - pay);
     const x2 = Math.min(104, Math.max(...sessiz.map((t) => t.x)) + pay);
-    const y1 = Math.max(-4, Math.min(...sessiz.map((t) => t.y)) - pay - 3);
+    const y1 = Math.max(-4, Math.min(...sessiz.map((t) => t.y)) - pay - 4);
     const y2 = Math.min(104, Math.max(...sessiz.map((t) => t.y)) + pay);
-    sessizHtml = `<div class="sessiz" style="left:${x1}%;top:${y1}%;width:${x2 - x1}%;height:${y2 - y1}%"><span>Sessiz Bölge</span></div>`;
+    sessizHtml = `<div class="sessiz" style="left:${x1}%;top:${y1}%;width:${x2 - x1}%;height:${y2 - y1}%"><span>🤫 Sessiz bölge</span></div>`;
   }
 
   const masaHtml = masalar.map((t) => {
-    const sinif = ['masa', masaSinifi(t, gorunum)];
+    const benimMi = benim.has(t.id) || (mod === 'ogrenci' && secili.has(t.id));
+    const sinif = ['masa', masaSinifi(t, { mod, gorunum, benim: benimMi })];
     if (!tiklanabilir(t)) sinif.push('kapali');
     if (secili.has(t.id)) sinif.push('secili');
-    else if (oneri.has(t.id)) sinif.push('oneri');
-    else if (benim.has(t.id)) sinif.push('benim');
-    const ozellik = ozellikListesi(t).map((s) => s.slice(2).trim()).join(', ');
-    const etiket = `${t.id}, ${masaEtiketi(t, gorunum)}${ozellik ? ', ' + ozellik : ''}`;
-    const esyali = gorunum === 'yervar' && (t.esyaliBos || t.durum === 'supheli');
-    return `<button type="button" class="${sinif.join(' ')}" style="left:${t.x}%;top:${t.y}%" data-id="${h(t.id)}" aria-label="${h(etiket)}">${h(t.id)}${
-      t.gunesli ? '<i class="gunes-i" aria-hidden="true">☀</i>' : ''}${
-      t.priz ? '<i class="priz-i" aria-hidden="true">⚡</i>' : ''}${
-      esyali ? '<i class="canta-i" aria-hidden="true">🎒</i>' : ''}</button>`;
+    if (oneri.has(t.id)) sinif.push('oneri');
+    const durum = masaEtiketi(t, { mod, gorunum, benim: benimMi }).toLocaleLowerCase('tr');
+    const ozellik = ozellikListesi(t).map((s) => s.toLocaleLowerCase('tr')).join(', ');
+    const etiket = `${t.id}, ${durum}${oneri.has(t.id) ? ', yapay zekâ önerisi' : ''}, ${ozellik}`;
+    return `<button type="button" class="${sinif.join(' ')}" style="left:${t.x}%;top:${t.y}%" data-id="${h(t.id)}" aria-label="${h(etiket)}"${
+      secili.has(t.id) ? ' aria-pressed="true"' : ''}>${h(t.id)}</button>`;
   }).join('');
 
-  el.innerHTML = `<div class="kroki" role="group" aria-label="${kat}. kat planı">
-    ${[...camlar].map((c) => `<div class="cam ${c}" aria-hidden="true"></div>`).join('')}
-    <span class="cephe k" aria-hidden="true">K</span><span class="cephe g" aria-hidden="true">G</span>
-    <span class="cephe d" aria-hidden="true">D</span><span class="cephe b" aria-hidden="true">B</span>
-    ${kat === 1 ? '<div class="kapi"><span>🚪 Kapı</span></div>' : ''}
+  el.innerHTML = `<div class="kroki ${mod}" role="group" aria-label="${kat}. kat planı">
+    ${camlar.map((c) => `<div class="cam ${c}" aria-hidden="true"></div><span class="kenar-etiket ${c}">🪟 Pencere tarafı (${CEPHE_AD[c]})</span>`).join('')}
+    ${kat === 1 ? '<div class="kapi" aria-hidden="true"></div><span class="kenar-etiket giris">🚪 Giriş</span>' : ''}
     <div class="kroki-ic">${sessizHtml}${masaHtml}</div>
   </div>`;
 
@@ -91,23 +103,33 @@ export function krokiCiz(el, o) {
   };
 }
 
-export function lejantCiz(ul, gorunum) {
-  const ogeler = gorunum === 'klasik'
-    ? [['var(--bos)', 'Boş'], ['var(--dolu)', 'Dolu görünüyor']]
-    : [['var(--bos)', 'Boş'], ['var(--rezerve)', 'Rezerve'], ['var(--dolu)', 'Dolu'], ['var(--molada)', 'Molada'],
-       ['var(--supheli)', 'Şüpheli'], ['var(--esyali)', '🎒 Eşyalı boş']];
-  ul.innerHTML = ogeler.map(([renk, ad]) => `<li><i style="background:${renk}"></i>${ad}</li>`).join('')
-    + '<li>☀ Güneşli</li><li>⚡ Priz</li>';
+/**
+ * Lejantı çizer. Haritanın hemen ÜSTÜNDE kullanılmalı.
+ * @param {HTMLElement} ul
+ * @param {{mod?: 'ogrenci'|'gorevli', gorunum?: 'yervar'|'klasik', oneriVar?: boolean}} o
+ */
+export function lejantCiz(ul, { mod = 'gorevli', gorunum = 'yervar', oneriVar = false } = {}) {
+  let ogeler;
+  if (mod === 'ogrenci') {
+    ogeler = [['bos', 'Boş'], ['dolu-gri', 'Dolu'], ['benim', 'Senin masan / seçimin']];
+  } else if (gorunum === 'klasik') {
+    ogeler = [['bos', 'Boş'], ['dolu', 'Dolu görünüyor']];
+  } else {
+    ogeler = [['bos', 'Boş'], ['rezerve', 'Rezerve'], ['dolu', 'Dolu'], ['molada', 'Molada'],
+      ['supheli', 'Şüpheli (eşya var, kişi yok)']];
+  }
+  if (oneriVar) ogeler.push(['oneri-ornek', 'Yapay zekâ önerisi (parlayan)']);
+  ul.innerHTML = ogeler.map(([s, ad]) => `<li><i class="lejant-renk ${s}" aria-hidden="true"></i>${ad}</li>`).join('');
 }
 
-// "Klasikte X masa dolu görünüyor, aslında Y tanesi eşyalı boş."
+// "Klasikte X masa dolu görünüyor, aslında Y tanesi eşyalı boş." (sadece görevli paneli)
 export function klasikSatiri(tables) {
   const dolu = tables.filter((t) => t.durum !== 'bos').length;
-  const esyali = tables.filter((t) => t.esyaliBos).length;
-  return `Klasikte <b>${dolu}</b> masa dolu görünüyor, aslında <b>${esyali}</b> tanesi eşyalı boş.`;
+  const esyali = tables.filter((t) => t.esyaliBos || t.durum === 'supheli').length;
+  return `Klasikte <b>${dolu}</b> masa dolu görünüyor, aslında <b>${esyali}</b> tanesinde eşya var ama kimse yok.`;
 }
 
-// Kat seçici + Klasik/YerVar anahtarı (segment butonlar)
+// Kat sekmesi / görünüm anahtarı (segment butonlar)
 export function segmentBagla(kap, deger, onDegis) {
   const guncelle = (v) => {
     for (const b of kap.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.deger === String(v)));

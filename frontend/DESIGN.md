@@ -1,5 +1,52 @@
 # DESIGN.md — YerVar arayüz tasarımı
 
+> **13:05 SADELEŞTİRME — bu bölüm aşağıdaki eski kararlarla çeliştiği her yerde GEÇERLİDİR.**
+
+## Sadeleştirme kararları (Kaan, 13:05)
+
+### Genel ilke
+- Ekranda **açıklanmamış hiçbir ikon, renk, harf ya da kısaltma** kalmaz: her sembol ya lejantta ya da yanında yazıyla açıklanır.
+- Daha az renk, daha büyük dokunma alanları (≥48px), kısa ve net Türkçe metinler. **Bir ekranda tek bir ana aksiyon.**
+
+### Harita (her iki arayüz) — ortak kod `kroki.js` + `style.css` "Kroki" bölümü
+- Harita ekran genişliğini doldurur; masalar büyük (`--masa: clamp(34px, 10.2cqi, 64px)`), masa adı 11–18px/800.
+- Kat seçimi **sekmeyle** (1. Kat / 2. Kat); tek kat gösterilir.
+- Pusula harfleri (K/B/D/G) **yok**. Kroki üzerinde düz yazı etiketler: "🪟 Pencere tarafı (Doğu)", "🪟 Pencere tarafı (Batı)", "🪟 Pencere tarafı (Kuzey/Güney)", "🚪 Giriş", "🤫 Sessiz bölge" (açık renkli, etiketli alan).
+- Masa üstünde **rozet/ikon yok** (⚡ ☀ 🎒 kaldırıldı); özellikler sadece masa kartında yazıyla.
+- Masa butonlarının `aria-label`'ı: "A-13, boş, sessiz bölge, prizli, şu an güneş almıyor".
+- **Lejant haritanın hemen üstünde**, her zaman görünür, yazılı.
+- AI önerisi: turkuaz çift halka + nabız (her iki modda); lejantta "Yapay zekâ önerisi (parlayan)" maddesi öneri varken görünür.
+
+### Öğrenci renkleri (sadece 3 durum)
+| Sınıf | Renk | Anlam |
+|---|---|---|
+| `bos` | yeşil `--bos #16A34A` | Boş |
+| `dolu-gri` | gri `--dolu-gri #CBD5E1` (yazı `#334155`) | Dolu (rezerve/dolu/molada/şüpheli hepsi) |
+| `benim` | mavi `--benim #2563EB` | Senin masan / seçimin |
+
+### Görevli renkleri (5 durum, YerVar görünümü)
+Boş (yeşil) · Rezerve (mavi) · Dolu (kırmızı) · Molada (turuncu) · Şüpheli — eşya var, kişi yok (mor, yavaş yanıp söner; `supheli` + `esyaliBos` masalar). **Klasik görünüm:** Boş (yeşil) · Dolu görünüyor (kırmızı). Klasik/YerVar anahtarı ve "Klasikte X masa dolu görünüyor…" satırı **sadece görevli panelinde**. Sarı "eşyalı boş" rengi kaldırıldı (Şüpheli'ye dahil).
+
+### Öğrenci uygulaması (390px öncelikli)
+1. **En üstte büyük AI arama çubuğu** "Nasıl bir yer arıyorsun?" + altında tek dokunuşla öneri getiren **hızlı etiketler**: 🔌 Prizli · 🪟 Cam kenarı · 🤫 Sessiz · 🌥️ Güneş almayan · 👥 Grup (seçince 2/3/4 kişi sorulur). Öneri gelince masalar haritada parlar, haritanın üstünde "neden" açıklaması kart olarak görünür. Eski alttaki "Yapay zekâya sor" kutusu **kaldırıldı**.
+2. Harita: doluluk özeti → kat sekmesi → lejant → kroki. Görünüm anahtarı yok.
+3. **Masa kartı (bottom sheet):** masa adı + özellikler YAZIYLA ("Sessiz bölge · Prizli · Cam kenarı (Doğu) · Şu an güneş almıyor") + büyük "Bu masayı ayır". Rezervasyon sonrası aynı kartta **3 adımlı ilerleme:** ① Masa ayrıldı → ② Kapıda QR okut (kalan süre geri sayımı) → ③ Masadaki QR'ı okut.
+4. **Güven rozeti** ("Güven 100") dokunulabilir: kısa açıklama "Güven skorun: kurallara uydukça yüksek kalır; düşerse rezervasyon süren kısalır." + skor tablosu özeti (80–100 normal · 50–79 kısıtlı · 20–49 rezervasyon yok · 0–19 yasak) + puan olayları özeti.
+5. **Alt menü** sabit, içeriği örtmez (`main`'in altına menü yüksekliği + safe-area kadar boşluk). Harita · Oturumum · Şikâyet · Bildirimler (okunmamış sayısı rozeti). Her sekme ikon + yazı.
+6. **Oturumum:** büyük durum kartı (Oturuyorsun / Moladasın / Kapı QR'ı bekleniyor / Masa QR'ı bekleniyor / Dönüşün bekleniyor), büyük geri sayım, açıklamalı mola butonları ("🍽️ Yemek molası · 60 dk · 4 saatte 1", "🚻 İhtiyaç molası · 15 dk · saatte 1"), "Süreyi uzat" + maliyeti yazılı ("−3 güven puanı", yalnızca süre aşıldıysa).
+
+### Görevli paneli (masaüstü, 1440px)
+1. Üst bar sade: başlık + simülasyon saati + tek "🎬 Demo kontrolleri" açılır menüsü (+10 dk / +30 dk / +60 dk zamanı hızlandır, Sıfırla — iki aşamalı onay).
+2. "Bugün işgalden kurtarılan X masa-saat" kartı kalır; altındaki 4 küçük istatistik tek satırda sade (yazılı etiketli).
+3. Harita büyük ve solda; kat sekmesi; 5 durum renkli; lejant yazılı ve haritanın üstünde; Klasik/YerVar anahtarı burada.
+4. Masaya tıklayınca sağda **detay paneli**: durum, ne zamandan beri, kullanıcı (sadece kısa id, ör. "u5"), güven skoru, son olaylar (o masanın bildirimleri), aksiyonlar (Kontrol edildi / Masayı boşalt).
+5. **Bildirim akışı:** öncelik rengine göre — kırmızı: görevli gitmeli (`kontrol`, `supheli`), turuncu: uyarı (`masa_bosaldi`, `mola_asim`, `gurultu_uyari`), gri: bilgi; en yeni üstte; filtre "Tümü / Aksiyon gerekenler"; çözülenler soluk ve listenin altında. Renklerin anlamı akışın üstünde yazılı.
+
+---
+
+> Aşağısı ilk tasarım (12:30). Yukarıdaki sadeleştirmeyle çelişmeyen kısımları (renk değişkenleri, font, kart/buton stilleri, scan/qr sayfaları) geçerlidir.
+
+
 Kaan'ın kararları (12:30). Frontend bu dosyaya birebir uyar. Tüm arayüz metinleri Türkçe.
 
 ## Kararlar özeti
