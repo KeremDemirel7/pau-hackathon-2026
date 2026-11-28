@@ -57,7 +57,7 @@ export function krokiCiz(el, o) {
   const masaliDuzen = masalar.some((t) => t.masaNo != null);
   const sessizHtml = masaliDuzen ? '' : masalar.filter(sessizMi).map((t) =>
     `<i class="sessiz-hucre" style="left:${t.x}%;top:${t.y}%"></i>`).join('');
-  const sessizEtiket = masalar.some(sessizMi) ? '<span class="sessiz-etiket" aria-hidden="true">🤫 Sessiz bölge: Masa 1–2</span>' : '';
+  const sessizEtiket = !masaliDuzen && masalar.some(sessizMi) ? '<span class="sessiz-etiket" aria-hidden="true">🤫 Sessiz bölge: Masa 1–2</span>' : '';
 
   // Masa gövdeleri: aynı masaNo'lu koltukların ortasında büyük yuvarlak köşeli dikdörtgen
   const gruplar = new Map();
@@ -70,7 +70,7 @@ export function krokiCiz(el, o) {
     const cx = k.reduce((s, t) => s + t.x, 0) / k.length;
     const cy = k.reduce((s, t) => s + t.y, 0) / k.length;
     const bos = k.filter((t) => t.durum === 'bos').length;
-    return `<div class="masa-govde${k.some(sessizMi) ? ' sessiz-masa' : ''}" style="left:${cx}%;top:${cy}%" aria-hidden="true"><b>Masa ${no}</b><small>${bos}/${k.length} boş</small></div>`;
+    return `<div class="masa-govde${k.some(sessizMi) ? ' sessiz-masa' : ''}" style="left:${cx}%;top:${cy}%" aria-hidden="true"><b>${k.some(sessizMi) ? '🤫 ' : ''}Masa ${no}</b><small>${bos}/${k.length} boş</small></div>`;
   }).join('');
   const koridorHtml = masaliDuzen ? '<span class="koridor-etiket" aria-hidden="true">orta koridor</span>' : '';
 
@@ -109,6 +109,7 @@ export function lejantCiz(ul, { mod = 'gorevli', gorunum = 'yervar', oneriVar = 
     : [['bos', 'Boş'], ['rezerve', 'Rezerve'], ['dolu', 'Dolu'], ['molada', 'Molada']];
   if (mod === 'ogrenci') ogeler.push(['benim', 'Senin koltuğun (çerçeveli)']);
   if (oneriVar) ogeler.push(['oneri-ornek', 'Yapay zekâ önerisi']);
+  ogeler.push(['sessiz-ornek', '🤫 Sessiz bölge (Masa 1–2)']);
   ul.innerHTML = ogeler.map(([s, ad]) => `<li><i class="lejant-renk ${s}" aria-hidden="true"></i>${ad}</li>`).join('');
 }
 

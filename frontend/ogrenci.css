@@ -283,3 +283,9 @@ dialog.sheet[open] { animation: sheet-gir .28s cubic-bezier(.2, .8, .2, 1); }
 .pau-rozet { font-size: 11px; font-weight: 700; color: #fff; background: rgba(255,255,255,.18); border-radius: 999px; padding: 3px 8px; }
 .ust-sag { flex-wrap: wrap; justify-content: flex-end; }
 span.ust-ad { color: #fff; font-weight: 700; font-size: 14px; }
+
+/* Üst bar tek satır: [logo] ......... [Ad / 🎓 PAÜ rozeti] [Güven] */
+.ust-sag { flex-wrap: nowrap; }
+.ust-kimlik { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; min-width: 0; order: -1; }
+.ust-kimlik span.ust-ad { font-size: 14px; padding: 0; background: none; min-height: 0; }
+.ust-kimlik .pau-rozet { font-size: 10px; padding: 0; background: none; opacity: .85; white-space: nowrap; }

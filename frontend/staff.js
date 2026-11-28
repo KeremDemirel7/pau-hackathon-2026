@@ -16,10 +16,10 @@ const KATEGORI_AD = { gurultu: 'Gürültü', telefon: 'Telefon', yemek: 'Yemek',
 const YON_AD = { dogu: 'doğu', bati: 'batı', kuzey: 'kuzey', guney: 'güney' };
 const KONUM_AD = { salonda: 'Salonda', evde: 'Evde', kapali: 'Kapalı' };
 const ozellikler = (t) => [
-  t.priz ? 'Prizli' : 'Prizsiz',
-  t.camKenari ? `Cam kenarı${t.pencereYonu ? ` (${YON_AD[t.pencereYonu] || t.pencereYonu})` : ''}` : 'Cam kenarı değil',
-  t.bolge === 'sessiz' ? 'Sessiz bölge' : 'Normal bölge',
-].join(' · ');
+  t.priz && 'Prizli',
+  t.camKenari && `Cam kenarı${t.pencereYonu ? ` (${YON_AD[t.pencereYonu] || t.pencereYonu})` : ''}`,
+  t.bolge === 'sessiz' && 'Sessiz bölge',
+].filter(Boolean).join(' · ') || 'Standart koltuk';
 
 // ---------- Simülasyon saati (sunucu saatinden, saniyelik ilerler) ----------
 const saatCiz = () => {
@@ -177,7 +177,7 @@ function detayCiz() {
 
   yaz(kutu, `<h2 class="gizli-etiket" id="detay-baslik">Masa detayı: ${h(t.id)}</h2>
     <div class="detay-ust">
-      <span class="detay-kod">${h(t.id)}</span>
+      <span class="detay-kod">${h(t.id)}</span>${t.masaNo ? `<span class="detay-masa">Masa ${h(t.masaNo)} · Koltuk ${h(t.koltuk || '')}</span>` : ''}
       <button type="button" class="detay-kapat" data-kapat>Kapat</button>
     </div>
     <dl class="bilgi-tablo">

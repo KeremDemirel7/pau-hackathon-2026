@@ -218,3 +218,5 @@
   .sikayet { max-height: none; }
   .sikayet-liste { max-height: 60vh; }
 }
+
+.detay-masa { margin-left: 10px; font-weight: 700; color: var(--lacivert); align-self: center; }

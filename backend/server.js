@@ -76,7 +76,7 @@ app.get('/api/tables', (req, res) => {
   if (!sorguVarMi(req.query)) {
     return res.json({ ...temel, filtre: { ...BOS_FILTRE }, query: '', oneriler: [], gevsetildi: [] });
   }
-  const filtre = parseQuery(req.query);
+  const filtre = { ...parseQuery(req.query), kat: null }; // A Blok tek salon: kat filtresi yok sayılır
   const { oneriler, gevsetildi } = rankTables({ tables, filtre, now: t });
   res.json({ ...temel, filtre, query: toQuery(filtre), oneriler, gevsetildi });
 });
@@ -186,8 +186,13 @@ app.post('/api/ai/recommend', async (req, res) => {
     if (!Number.isInteger(k) || k < 1 || k > rules.GRUP_MAKS) throw new HttpError(400, `kisiSayisi 1–${rules.GRUP_MAKS} arası bir tamsayı olmalı.`);
     onceki.kisi = k;
   }
-  const sonuc = await oneriAl(metin, onceki);
-  const filtre = validate(sonuc.filtre);
+  onceki.kat = null; // A Blok tek salon
+  let sonuc = await oneriAl(metin, onceki);
+  const filtre = { ...validate(sonuc.filtre), kat: null };
+  if (validate(sonuc.filtre).kat !== null) {
+    // LLM "2. kat" gibi bir kat seçtiyse: tek salon olduğu için kat'sız yeniden sırala, kat'lı nedeni gösterme
+    sonuc = { ...sonuc, ...rankTables({ tables: rules.masalariHesapla(), filtre, now: now() }), neden: '' };
+  }
   res.json({
     filtre,
     query: toQuery(filtre),

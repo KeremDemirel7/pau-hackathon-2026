@@ -264,6 +264,7 @@ function etiketleriCiz() {
     const alan = b.dataset.etiket;
     const secili = alan === 'grup' ? D.filtre.kisi > 1 : D.filtre[alan] === true;
     b.setAttribute('aria-pressed', String(secili));
+    if (alan === 'grup') b.lastChild.textContent = secili ? ` ${D.filtre.kisi} kişi` : ' Grup (2–4 kişi)';
   }
   $('#grup-secim').hidden = !(D.filtre.kisi > 1);
   if (D.filtre.kisi > 1) kisiGuncelle(D.filtre.kisi);

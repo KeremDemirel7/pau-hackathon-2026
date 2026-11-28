@@ -448,3 +448,5 @@ dialog::backdrop { background: rgba(15,23,42,.45); overflow: hidden; overscroll-
 
 /* Masalı düzende sessiz bölge etiketi kuzey pencere etiketiyle çakışmasın: sol alt köşe */
 .kroki.masali .sessiz-etiket { top: auto; bottom: 2.4%; left: 7%; }
+
+.lejant-renk.sessiz-ornek { background: #E0E7FF; border: 2px solid #A5B4FC; }
