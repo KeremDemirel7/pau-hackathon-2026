@@ -117,7 +117,6 @@ function hepsiniCiz() {
 // ---------- Değer kartı + özet satırı ----------
 function ozetCiz() {
   const s = D.stats || {};
-  say($('#kurtarilan'), Number(s.kurtarilanMasaSaat) || 0, fmt1);
   say($('#o-yanan'), Number(s.yananRezervasyon) || 0, fmt0);
   say($('#o-otomatik'), Number(s.otomatikBosaltma) || 0, fmt0);
 

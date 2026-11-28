@@ -52,8 +52,9 @@
   border-radius: var(--radius); padding: 14px 24px; color: #fff;
   background: linear-gradient(105deg, var(--lacivert-koyu) 0%, var(--lacivert) 45%, var(--turkuaz) 130%);
   box-shadow: var(--golge-buyuk);
-  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 40px;
+  display: grid; grid-template-columns: 1fr; align-items: center; gap: 12px 40px;
 }
+.ozet li:first-child { border-left: 0; padding-left: 0; }
 .deger-etiket { font-size: 15px; font-weight: 600; opacity: .9; }
 .deger-sayi { font-size: 48px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .deger-sayi small { font-size: 20px; font-weight: 700; letter-spacing: 0; opacity: .9; }
@@ -220,3 +221,4 @@
 }
 
 .detay-masa { margin-left: 10px; font-weight: 700; color: var(--lacivert); align-self: center; }
+
