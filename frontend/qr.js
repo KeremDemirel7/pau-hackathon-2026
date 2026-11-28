@@ -31,10 +31,9 @@ function kart(baslik, aciklama, yol, ozel = false) {
 function ciz() {
   if (!window.qrcode) { durum.textContent = 'QR kütüphanesi yüklenemedi. İnternet bağlantısını kontrol et.'; return; }
   izgara.innerHTML = [
-    kart('Uygulamayı aç', 'Telefonunla okut, kullanıcını seç', '', true),
-    kart('Kapı', 'Girişte okut (konum doğrulanır)', 'scan.html?type=entrance', true),
-    kart('Çıkış', 'Mola veya çıkış için okut', 'scan.html?type=exit', true),
-    ...masalar.map((t) => kart(`Masa ${t.id}`, `${t.kat}. kat · oturunca ve dönünce okut`, `scan.html?type=table&id=${encodeURIComponent(t.id)}`)),
+    kart('Uygulamayı aç', 'Telefonunla okut (PAÜ hesabınla açılır)', '', true),
+    kart('Kapı', 'Girişte ve çıkışta (mola / tamamen çık) okut', 'scan.html?type=door', true),
+    ...masalar.map((t) => kart(`Koltuk ${t.id}`, `${t.masaNo ? `Masa ${t.masaNo} · ` : ''}oturunca ve moladan dönünce okut`, `scan.html?type=table&id=${encodeURIComponent(t.id)}`)),
   ].join('');
 }
 
@@ -46,7 +45,7 @@ document.getElementById('yazdir').addEventListener('click', () => window.print()
 
 try {
   const c = await api('GET', '/api/tables');
-  masalar = [...(c.tables || [])].sort((a, b) => a.kat - b.kat || a.id.localeCompare(b.id, 'tr', { numeric: true }));
+  masalar = [...(c.tables || [])].sort((a, b) => (a.masaNo ?? 0) - (b.masaNo ?? 0) || a.id.localeCompare(b.id, 'tr', { numeric: true }));
   durum.textContent = `${masalar.length} masa + uygulama, kapı ve çıkış QR'ı. Yazdırmadan önce sunucu adresinin telefonlardan erişilebilir olduğundan emin ol.`;
 } catch (e) {
   durum.textContent = `Masa listesi alınamadı: ${e.message}. Sadece uygulama, kapı ve çıkış QR'ları gösteriliyor.`;

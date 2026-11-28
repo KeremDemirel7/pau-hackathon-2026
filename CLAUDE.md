@@ -10,7 +10,7 @@ Bu dosya, bu repoda çalışan Claude Code ajanına yol gösterir. İki kişilik
 
 ## Kurallar (iş mantığı) — A BLOK (13:55) — sabitler `backend/rules.js` içinde tek yerde durur
 
-**Mekân:** A Blok tek salon, 40 masa `A-1…A-40` (kat sekmesi yok; geriye uyum için her masada `kat: 1`). Masa: `priz`, `camKenari`, `pencereYonu` (dogu/bati/kuzey/guney/null), `bolge` (sessiz/normal).
+**Mekân:** A Blok tek salon, **6 masa × 4 koltuk = 24 koltuk** (14:05 düzeni: 2 sıra × 3 masa, aralarda koridor; Batı pencere Masa 1/4, Doğu pencere Masa 3/6, Kuzey pencere üst sıra). Rezervasyon, QR ve API'deki `Table` = **koltuk**; id `1-A … 6-D` (A sol üst, B sağ üst, C sol alt, D sağ alt), `masaNo: 1–6`, `koltuk: A–D` (kat sekmesi yok; geriye uyum için `kat: 1`). Koltuk: `priz` (her masada 2), `camKenari`, `pencereYonu` (dogu/bati/kuzey/null), `bolge` (sessiz = Masa 1 ve 2 / normal). Grup önerisi (2–4 kişi) önce aynı masadaki koltukları önerir.
 **Renkler (öğrenci ve görevli AYNI):** yeşil boş · mavi rezerve · kırmızı dolu · sarı molada. Lejant her zaman görünür.
 
 | Kural | Değer |
@@ -78,7 +78,7 @@ cd backend; npm install
 npm start        # http://localhost:3000  (sağlık kontrolü: /api/health)
 ```
 
-Sayfalar: `/` öğrenci uygulaması · `/staff.html` görevli paneli · `/scan.html?type=entrance` kapı QR hedefi · `/scan.html?type=table&id=A-1` masa QR hedefi · `/scan.html?type=exit` çıkış QR hedefi · `/qr.html` tüm QR'ları yazdırma sayfası.
+Sayfalar: `/` öğrenci uygulaması · `/staff.html` görevli paneli · `/scan.html?type=entrance` kapı QR hedefi · `/scan.html?type=table&id=1-A` masa QR hedefi · `/scan.html?type=exit` çıkış QR hedefi · `/qr.html` tüm QR'ları yazdırma sayfası.
 
 ## API sözleşmesi
 

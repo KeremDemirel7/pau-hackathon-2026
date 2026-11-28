@@ -54,9 +54,25 @@ export function krokiCiz(el, o) {
   const camlar = [...new Set(masalar.filter((t) => t.camKenari && CEPHE_AD[yon(t)]).map(yon))];
 
   // Sessiz bölge: her sessiz masanın arkasına yumuşak bir hücre (birleşince bölge görünür)
-  const sessizHtml = masalar.filter(sessizMi).map((t) =>
+  const masaliDuzen = masalar.some((t) => t.masaNo != null);
+  const sessizHtml = masaliDuzen ? '' : masalar.filter(sessizMi).map((t) =>
     `<i class="sessiz-hucre" style="left:${t.x}%;top:${t.y}%"></i>`).join('');
-  const sessizEtiket = sessizHtml ? '<span class="sessiz-etiket" aria-hidden="true">🤫 Sessiz bölge</span>' : '';
+  const sessizEtiket = masalar.some(sessizMi) ? '<span class="sessiz-etiket" aria-hidden="true">🤫 Sessiz bölge: Masa 1–2</span>' : '';
+
+  // Masa gövdeleri: aynı masaNo'lu koltukların ortasında büyük yuvarlak köşeli dikdörtgen
+  const gruplar = new Map();
+  for (const t of masalar) {
+    if (t.masaNo == null) continue;
+    if (!gruplar.has(t.masaNo)) gruplar.set(t.masaNo, []);
+    gruplar.get(t.masaNo).push(t);
+  }
+  const govdeHtml = [...gruplar.entries()].map(([no, k]) => {
+    const cx = k.reduce((s, t) => s + t.x, 0) / k.length;
+    const cy = k.reduce((s, t) => s + t.y, 0) / k.length;
+    const bos = k.filter((t) => t.durum === 'bos').length;
+    return `<div class="masa-govde${k.some(sessizMi) ? ' sessiz-masa' : ''}" style="left:${cx}%;top:${cy}%" aria-hidden="true"><b>Masa ${no}</b><small>${bos}/${k.length} boş</small></div>`;
+  }).join('');
+  const koridorHtml = masaliDuzen ? '<span class="koridor-etiket" aria-hidden="true">orta koridor</span>' : '';
 
   const masaHtml = masalar.map((t) => {
     const sinif = ['masa', masaSinifi(t, { gorunum })];
@@ -66,15 +82,15 @@ export function krokiCiz(el, o) {
     if (oneri.has(t.id)) sinif.push('oneri');
     const durum = masaEtiketi(t, { gorunum }).toLocaleLowerCase('tr');
     const ozellik = ozellikListesi(t).map((s) => s.toLocaleLowerCase('tr')).join(', ');
-    const etiket = `${t.id}, ${durum}${benim.has(t.id) ? ', senin masan' : ''}${oneri.has(t.id) ? ', yapay zekâ önerisi' : ''}, ${ozellik}`;
+    const etiket = `${t.masaNo != null ? `Masa ${t.masaNo}, koltuk ${t.id}` : t.id}, ${durum}${benim.has(t.id) ? ', senin masan' : ''}${oneri.has(t.id) ? ', yapay zekâ önerisi' : ''}, ${ozellik}`;
     return `<button type="button" class="${sinif.join(' ')}" style="left:${t.x}%;top:${t.y}%" data-id="${h(t.id)}" aria-label="${h(etiket)}"${
       secili.has(t.id) ? ' aria-pressed="true"' : ''}>${h(t.id)}</button>`;
   }).join('');
 
-  el.innerHTML = `<div class="kroki ${mod}" role="group" aria-label="A Blok kat planı">
+  el.innerHTML = `<div class="kroki ${mod}${masaliDuzen ? ' masali' : ''}" role="group" aria-label="A Blok salon planı: ${gruplar.size || ''} masa, ${masalar.length} koltuk">
     ${camlar.map((c) => `<div class="cam ${c}" aria-hidden="true"></div><span class="kenar-etiket ${c}">🪟 ${CEPHE_AD[c]} pencere</span>`).join('')}
     <div class="kapi" aria-hidden="true"></div><span class="kenar-etiket giris">🚪 Giriş</span>
-    <div class="kroki-ic">${sessizHtml}${masaHtml}</div>
+    <div class="kroki-ic">${sessizHtml}${govdeHtml}${koridorHtml}${masaHtml}</div>
     ${sessizEtiket}
   </div>`;
 
@@ -91,7 +107,7 @@ export function lejantCiz(ul, { mod = 'gorevli', gorunum = 'yervar', oneriVar = 
   const ogeler = gorunum === 'klasik'
     ? [['bos', 'Boş'], ['dolu', 'Dolu görünüyor']]
     : [['bos', 'Boş'], ['rezerve', 'Rezerve'], ['dolu', 'Dolu'], ['molada', 'Molada']];
-  if (mod === 'ogrenci') ogeler.push(['benim', 'Senin masan (çerçeveli)']);
+  if (mod === 'ogrenci') ogeler.push(['benim', 'Senin koltuğun (çerçeveli)']);
   if (oneriVar) ogeler.push(['oneri-ornek', 'Yapay zekâ önerisi']);
   ul.innerHTML = ogeler.map(([s, ad]) => `<li><i class="lejant-renk ${s}" aria-hidden="true"></i>${ad}</li>`).join('');
 }

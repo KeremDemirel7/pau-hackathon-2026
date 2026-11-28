@@ -90,7 +90,10 @@ function degerlendir(kume, f, aktif, saat) {
   const ortPuan = kume.reduce((s, t) => s + uyePuan(t), 0) / n;
   let toplamMesafe = 0;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) toplamMesafe += mesafe(kume[i], kume[j]);
-  const ceza = n > 1 ? Math.max(0, toplamMesafe / ((n * (n - 1)) / 2) - GRUP_MESAFE_TOLERANS) * GRUP_MESAFE_CEZA : 0;
+  // Aynı masa önceliği: koltuklar farklı masalara dağılıyorsa her ek masa için ceza (masaNo yoksa etkisiz)
+  const masaSayisi = new Set(kume.map((t) => t.masaNo)).size;
+  const ceza = (n > 1 ? Math.max(0, toplamMesafe / ((n * (n - 1)) / 2) - GRUP_MESAFE_TOLERANS) * GRUP_MESAFE_CEZA : 0)
+    + (masaSayisi - 1) * 15;
   return {
     masalar: kume,
     puan: Math.max(0, Math.min(100, Math.round(ortPuan - ceza))),

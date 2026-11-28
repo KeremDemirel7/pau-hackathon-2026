@@ -443,3 +443,25 @@ test('canlı: Gemini ile dolaylı ifade + sohbetle daraltma + şikâyet', { skip
     assert.equal(a.kategori, 'ses');
   } finally { anahtarsiz(); }
 });
+
+// --- 14:05 salon düzeni: 6 masa × 4 koltuk; grup önerisi önce aynı masadan ---
+test('salon: 24 koltuk / 6 masa; grup (2–4) önerisi aynı masadan koltuk verir', async () => {
+  const { db } = await import('./data.js');
+  const { rankTables } = await import('./ranking.js');
+  const koltuklar = db.tables.map((t) => ({ ...t, durum: 'bos' }));
+  assert.equal(koltuklar.length, 24);
+  assert.equal(new Set(koltuklar.map((t) => t.masaNo)).size, 6);
+  assert.ok(koltuklar.every((t) => /^[1-6]-[ABCD]$/.test(t.id)));
+  for (let m = 1; m <= 6; m++) assert.equal(koltuklar.filter((t) => t.masaNo === m && t.priz).length, 2);
+  assert.ok(koltuklar.filter((t) => t.bolge === 'sessiz').every((t) => t.masaNo <= 2));
+  for (const kisi of [2, 3, 4]) {
+    const { oneriler } = rankTables({ tables: koltuklar, filtre: { kisi }, now: Date.parse('2026-11-28T10:00:00') });
+    assert.ok(oneriler.length > 0, `kisi=${kisi} öneri yok`);
+    const masalar = new Set(oneriler[0].tableIds.map((id) => id.split('-')[0]));
+    assert.equal(masalar.size, 1, `kisi=${kisi} en iyi öneri tek masada olmalı: ${oneriler[0].tableIds}`);
+  }
+  // Masa 3 hariç her masada 1 koltuk dolu → 4 kişilik grup yalnız Masa 3'e sığar
+  const kismi = koltuklar.map((t) => ({ ...t, durum: t.masaNo !== 3 && t.koltuk === 'A' ? 'dolu' : 'bos' }));
+  const r4 = rankTables({ tables: kismi, filtre: { kisi: 4 }, now: Date.parse('2026-11-28T10:00:00') });
+  assert.deepEqual(r4.oneriler[0].tableIds, ['3-A', '3-B', '3-C', '3-D']);
+});

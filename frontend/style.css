@@ -265,6 +265,20 @@ textarea:focus, select:focus, input:focus { border-color: var(--lacivert); outli
 .sessiz span {
   position: absolute; top: 3px; left: 8px; font-size: clamp(10px, 2.7cqi, 13px); font-weight: 700; color: var(--lacivert); white-space: nowrap;
 }
+/* Masalı düzen (6 masa × 4 koltuk): büyük masa gövdesi + etrafında koltuklar, aralarda geniş koridor */
+.kroki.masali { --masa: clamp(30px, 9.6cqi, 58px); }
+.masa-govde {
+  position: absolute; translate: -50% -50%; width: 27%; height: 11.5%;
+  background: #E7EDF5; border: 2px solid #CBD5E1; border-radius: 14px;
+  display: grid; place-content: center; text-align: center; line-height: 1.1; pointer-events: none;
+  color: var(--lacivert); font-size: clamp(10px, 3cqi, 15px);
+}
+.masa-govde small { font-size: .78em; font-weight: 600; color: var(--yazi-soluk, #64748B); }
+.masa-govde.sessiz-masa { background: #E0E7FF; border-color: #A5B4FC; }
+.koridor-etiket {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; pointer-events: none;
+  font-size: clamp(9px, 2.6cqi, 12px); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #94A3B8;
+}
 .masa {
   position: absolute; translate: -50% -50%;
   width: var(--masa); height: var(--masa);
@@ -431,3 +445,6 @@ dialog::backdrop { background: rgba(15,23,42,.45); overflow: hidden; overscroll-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Masalı düzende sessiz bölge etiketi kuzey pencere etiketiyle çakışmasın: sol alt köşe */
+.kroki.masali .sessiz-etiket { top: auto; bottom: 2.4%; left: 7%; }

@@ -384,15 +384,15 @@ function oneriKartCiz() {
   const nedenHtml = D.neden ? `<p class="neden-metin">${h(D.neden)}</p>` : '';
   const gevsek = (D.gevsetildi || []).map(tercihMetni);
   const gevsekHtml = gevsek.length
-    ? `<p class="gevsetme-not"><b>Tüm tercihlerine uyan boş masa yok;</b> şunlardan vazgeçildi: ${h(gevsek.join(', '))}</p>` : '';
+    ? `<p class="gevsetme-not"><b>Tüm tercihlerine uyan boş koltuk yok;</b> şunlardan vazgeçildi: ${h(gevsek.join(', '))}</p>` : '';
 
   if (!D.oneriler.length) {
     const zorunlu = etiketler(D.filtre).filter((e) => e.alan === 'kisi' || e.alan === 'kat');
     kutu.innerHTML = `<div class="neden-kart">
       ${D.neden ? baslik : ''}
-      <h2 class="neden-masa kucuk-baslik">Bu koşullarda boş masa yok</h2>
+      <h2 class="neden-masa kucuk-baslik">Bu koşullarda boş koltuk yok</h2>
       ${nedenHtml}
-      <p class="neden-metin">${zorunlu.length ? 'Bu koşulu kaldırırsan boş masa bulunabilir:' : 'Yukarıdaki filtrelerden birini ✕ ile kaldırıp tekrar dene.'}</p>
+      <p class="neden-metin">${zorunlu.length ? 'Bu koşulu kaldırırsan boş koltuk bulunabilir:' : 'Yukarıdaki filtrelerden birini ✕ ile kaldırıp tekrar dene.'}</p>
       ${zorunlu.length ? `<div class="diger-oneriler">${zorunlu.map((e) =>
         `<button type="button" class="filtre-cip acik" data-kaldir="${h(e.alan)}" aria-label="${h(sadeMetin(e.metin))} filtresini kaldır">${h(e.metin)}<span class="cip-x" aria-hidden="true">✕</span></button>`).join('')}</div>` : ''}
     </div>`;
@@ -445,7 +445,7 @@ function haritaCiz() {
   const d = D.doluluk;
   if (d && d.toplam) {
     const yuzde = Math.round(((d.toplam - d.bos) / d.toplam) * 100);
-    $('#doluluk-satir').innerHTML = `<b class="sayi">${d.bos} boş masa</b><span aria-hidden="true">·</span><span class="sayi">%${yuzde} dolu</span>
+    $('#doluluk-satir').innerHTML = `<b class="sayi">${d.bos} boş koltuk</b><span aria-hidden="true">·</span><span class="sayi">%${yuzde} dolu</span>
       <span class="doluluk-cubuk" aria-hidden="true"><i style="width:${yuzde}%"></i></span>`;
   }
   const oneriIds = odakMasalari();
@@ -710,9 +710,9 @@ function oturumCiz() {
 
 function rezsizOneriHtml() {
   const o = D.rezsizOneri?.oneriler;
-  if (!o) return '<p class="soluk kucuk">Sana uygun boş masalar aranıyor…</p>';
-  if (!o.length) return '<p class="soluk kucuk">Şu an önerilecek boş masa yok, haritaya göz at.</p>';
-  return `<p class="alt-baslik">Önerilen boş masalar</p><ul class="rezsiz-liste">${o.map((x) => `
+  if (!o) return '<p class="soluk kucuk">Sana uygun boş koltuklar aranıyor…</p>';
+  if (!o.length) return '<p class="soluk kucuk">Şu an önerilecek boş koltuk yok, haritaya göz at.</p>';
+  return `<p class="alt-baslik">Önerilen boş koltuklar</p><ul class="rezsiz-liste">${o.map((x) => `
     <li><b>${h(masaAdi(x.tableIds))}</b><span class="soluk kucuk">${Number.isFinite(x.puan) ? `Uygunluk %${h(x.puan)} · ` : ''}${h(x.tableIds.map((id) => masaBul(id)).filter(Boolean).map(ozellikMetni).join(' / '))}</span>
       ${qrLink('table', x.tableIds[0], `${h(x.tableIds[0])} masa QR'ını bu cihazda aç`)}</li>`).join('')}</ul>`;
 }
