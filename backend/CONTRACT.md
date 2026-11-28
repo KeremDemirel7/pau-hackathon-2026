@@ -1,0 +1,94 @@
+# CONTRACT.md — modüller arası iç arayüz
+
+CLAUDE.md'deki HTTP API sözleşmesini tamamlar. Paralel çalışan ajanlar çakışmasın diye her modülün sahibi ve dışa açtığı yüzey burada sabittir. Değişiklik gerekiyorsa koda değil, raporuna yaz; orkestratör bu dosyayı günceller.
+
+## Dosya sahipliği
+
+| Dosya | Sahip | Not |
+|---|---|---|
+| `backend/server.js` | Ajan A | Express rotaları, `.env` yükleme, 5 sn'lik zamanlayıcı |
+| `backend/data.js` | Ajan A | Örnek veri + bellek içi durum + `resetData()` |
+| `backend/rules.js` | Ajan A | Tüm sabitler + kural motoru |
+| `backend/clock.js` | Ajan A | `now()`, `skip(dakika)`, `resetClock()` |
+| `backend/ai.js`, `backend/ai.test.js` | Ajan C | Sadece aşağıdaki iki fonksiyon |
+| `frontend/**` (DESIGN.md hariç) | Ajan B | |
+| `demo/**`, `README.md` | Ajan D | |
+
+Modül sistemi: **ESM** (`package.json` → `"type": "module"`), `import`/`export`. Node 22+. Yeni npm paketi yok.
+
+## Ortam değişkenleri
+
+- `.env` dosyası `backend/.env` konumundadır (commit'lenmez). `server.js` en başta `try { process.loadEnvFile(new URL('./.env', import.meta.url)) } catch {}` ile yükler (Node 22 yerleşik).
+- `GEMINI_API_KEY` — yoksa AI kural tabanlı yedekle çalışır.
+- `GEMINI_MODEL` — varsayılan `gemini-2.5-flash`.
+- `SIMULATE_LOCATION` — `"1"` ise kapı QR'ında konum kontrolü atlanır.
+- `PORT` — varsayılan 3000.
+- `ai.js` ortam değişkenlerini **çağrı anında** okur (import anında değil), çünkü `.env` yüklemesi import'lardan sonra çalışabilir.
+
+## Zaman
+
+- `clock.js`: `export function now(): number` (ms, `Date.now() + kaydirma`), `export function skip(dakika): number` (yeni now), `export function resetClock()`.
+- Saat dilimi: sunucunun yerel saati (Türkiye). "Saat" gereken her yerde `new Date(now).getHours()`.
+- **Güneş kuralı** (hem `rules.js` → `Table.gunesli`, hem `ai.js` aynı kuralı kendi içinde uygular; ortak import yok):
+  - `camKenari === true` değilse güneşli değil.
+  - `cephe === "dogu"` → saat 07:00–11:59 arası güneşli.
+  - `cephe === "bati"` → saat 13:00–18:59 arası güneşli.
+  - `cephe === "guney"` → saat 10:00–15:59 arası güneşli.
+  - `kuzey` ve `ic` → hiçbir zaman.
+
+## Masa verisi (data.js)
+
+- 2 kat, 30 masa: 1. kat `A-1`…`A-15` (`kat: 1`), 2. kat `B-1`…`B-15` (`kat: 2`).
+- `x`, `y`: kat planı üzerinde **0–100 yüzde koordinat** (frontend mutlak konumlandırır). Komşu masalar arası ~12–15 birim.
+- Her katta: doğu (x≈90) ve batı (x≈10) duvarında cam kenarı masalar, kuzey/güney kenarında birkaç masa, ortada `ic` masalar; her katta bir `sessizBolge` grubu (4–5 masa); priz yaklaşık yarısında.
+- Kapı: 1. katta `y≈100` (alt kenar) ortası. Frontend kapı simgesini buraya çizer.
+- Mesafe: aynı kattaki iki masa arası öklid mesafesi `(x,y)` üzerinden; farklı katlar = sonsuz.
+- "≤ 2 masa mesafe" = aynı kat ve mesafe ≤ `rules.SIKAYET_MESAFE` (= 30).
+
+## ai.js (Ajan C) — dışa açtığı yüzey, BAŞKA export yok
+
+```js
+export async function recommendTables({ metin, kisiSayisi, tables, now }) 
+  // metin: string (boş olabilir), kisiSayisi: 1–4 tamsayı,
+  // tables: Table[] (CLAUDE.md tipi; sadece durum === "bos" olanlar önerilir),
+  // now: number (ms, clock.now())
+  // → { filtre, oneriler: [{ tableIds: string[], puan: number, neden: string }] }
+
+export async function analyzeComplaint(metin)
+  // metin: string
+  // → { kategori: "ses"|"telefon"|"hareket"|"diger", ciddiyet: 1|2|3, ozet: string }
+```
+
+- **filtre** şekli (her alan `null` = fark etmez):
+  `{ priz: boolean|null, camKenari: boolean|null, sessiz: boolean|null, gunes: "istiyor"|"istemiyor"|null, kat: 1|2|null }`
+- **oneriler**: en fazla 3, en iyi önce. `kisiSayisi > 1` ise her öneri aynı kattaki birbirine en yakın `kisiSayisi` boş masadır (`tableIds.length === kisiSayisi`); yeterli boş masa yoksa `oneriler: []`. `puan`: 0–100 tamsayı. `neden`: kısa Türkçe cümle (≤ 140 karakter).
+- Gemini: Node yerleşik `fetch`, `POST https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, başlık `x-goog-api-key`, `generationConfig.responseMimeType: "application/json"`. Her çağrı `AbortSignal.timeout(5000)`.
+- Anahtar yoksa, HTTP hatası, zaman aşımı veya geçersiz JSON olursa **kural tabanlı yedek** (anahtar kelime eşleme) — fonksiyonlar **asla throw etmez**, her zaman geçerli şekil döner.
+- Çıktı doğrulaması: LLM'den gelen kategori/ciddiyet/filtre değerleri izinli kümede değilse yedeğe düşülür veya düzeltilir; LLM'in uydurduğu masa kodları kabul edilmez (masa seçimini her zaman algoritma yapar, LLM sadece filtre ve `neden` üretir).
+
+## server.js ↔ ai.js
+
+- `server.js` ai.js'i **sadece** `recommendTables` ve `analyzeComplaint` üzerinden kullanır.
+- ai.js henüz yoksa / yüklenemezse server.js geçici stub'a düşer:
+  ```js
+  let ai;
+  try { ai = await import('./ai.js'); }
+  catch { ai = { recommendTables: async () => ({ filtre: {}, oneriler: [] }),
+                 analyzeComplaint: async (m) => ({ kategori: 'diger', ciddiyet: 1, ozet: String(m).slice(0, 80) }) }; }
+  ```
+- Kullanım yerleri: `POST /api/ai/recommend`, `POST /api/scan/entrance` (rezervasyonsuzsa `recommendTables({ metin: '', kisiSayisi: 1, ... })`), `POST /api/complaints`.
+
+## HTTP sözleşmesine eklemeler (CLAUDE.md tablosuna da işlendi)
+
+- `GET /api/health` → `time` = **simülasyon saati** `now()` (ISO).
+- `GET /api/me` ve `GET /api/tables` cevabına `simdi: ISO` eklenir (frontend geri sayımları sunucu saatine göre hesaplar: `fark = Date.parse(simdi) - Date.now()`).
+  - `GET /api/me` → `User & { simdi }`. `GET /api/tables` → `{ tables, doluluk, simdi }`.
+- `User` ek alan: `seviye: "normal"|"kisitli"|"rezervasyonsuz"|"yasakli"` (skor bandı).
+- `Session` ek alanlar: `grupMasalari: string[]` (grup rezervasyonunda diğer masalar, yoksa `[]`), `halaBuradaSoruldu: ISO|null`, `uzatildi: boolean`.
+- `Session.sonGecerlilik` = mevcut durumun son anı: `rezerve` → kapı QR son anı; `iceride` → masa QR son anı; `oturuyor` → `oturumBitis`; `molada` → `molaBitis + 10 dk` (sonra masa boşalır); `cikti` → çıkış + 20 dk.
+- `Table` ek alan: `kullaniciAd: string|null` (görevli paneli için).
+- `Notification` ek alanlar: `tableId: string|null`, `cozuldu: boolean`.
+- `Notification.tur` değerleri: `"bilgi"`, `"mola_hatirlatma"`, `"mola_asim"`, `"hala_burada"`, `"gurultu_uyari"`, `"yandi"`, `"otomatik_cikis"`, `"supheli"`, `"kontrol"`, `"masa_bosaldi"`.
+- Kimlik: `x-user-id` yoksa/bilinmiyorsa kullanıcı gerektiren endpoint'ler 401. `GET /api/users`, `GET /api/tables`, `GET /api/notifications?rol=gorevli`, `/api/staff/*`, `/api/admin/*` başlıksız çalışır.
+- `POST /api/scan/entrance` rezervasyonsuz kullanıcı için `tableId: null`, `durum: "iceride"` olan yeni Session açar; ardından `POST /api/scan/table` boş bir masaya oturtur. Konum `{lat:null,lng:null}` gelebilir; `SIMULATE_LOCATION !== "1"` ise 403 "Konum doğrulanamadı".
+- `GET /api/notifications` en yeni önce sıralı.

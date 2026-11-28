@@ -84,6 +84,7 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 - `User`: `{ id, ad, guvenSkoru, cezaBitis: ISO|null, aktifOturum: Session|null }`
 - `Session`: `{ id, userId, tableId, durum: "rezerve"|"iceride"|"oturuyor"|"molada"|"cikti"|"bitti"|"yandi", rezervasyonZamani, sonGecerlilik, molaTuru: "yemek"|"ihtiyac"|null, molaBitis, oturumBitis }`
 - `Notification`: `{ id, userId|null, rol: "ogrenci"|"gorevli", tur, mesaj, zaman, okundu }`
+- **Ek alanlar (ayrıntı `backend/CONTRACT.md`):** `User.seviye`; `Session.grupMasalari`, `Session.halaBuradaSoruldu`, `Session.uzatildi`; `Table.kullaniciAd`; `Notification.tableId`, `Notification.cozuldu`. `GET /api/me` ve `GET /api/tables` cevabında `simdi` (simülasyon saati, ISO); `/api/health` `time` = simülasyon saati.
 
 | Metot | Yol | İstek (body) | Cevap |
 |---|---|---|---|
