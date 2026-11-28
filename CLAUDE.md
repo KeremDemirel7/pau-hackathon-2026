@@ -8,43 +8,48 @@ Bu dosya, bu repoda çalışan Claude Code ajanına yol gösterir. İki kişilik
 - **Çözümümüz (1 cümle):** Telefondan canlı kat planında boş masayı görüp bilet alır gibi rezervasyon yapılan, QR + konumla giriş/oturma/mola takibi yapan, güven skoru ve yapay zekâ destekli masa önerisi/şikâyet analizi olan bir kütüphane sistemi.
 - **Demo akışı:** Öğrenci telefondan haritaya bakar → AI'a "sabah, güneş almayan, prizli" der → önerilen masayı rezerve eder → kapı QR'ı (konum doğrulamalı) → masa QR'ı → yemek molası alır → "zamanı hızlandır" ile mola aşılır → uyarı, uzatma, güven skoru düşer → yan masalardan gürültü şikâyeti → AI sınıflandırır → uyarı → görevli paneline bildirim.
 
-## Kurallar (iş mantığı) — sabitler `backend/rules.js` içinde tek yerde durur
+## Kurallar (iş mantığı) — A BLOK (13:55) — sabitler `backend/rules.js` içinde tek yerde durur
+
+**Mekân:** A Blok tek salon, 40 masa `A-1…A-40` (kat sekmesi yok; geriye uyum için her masada `kat: 1`). Masa: `priz`, `camKenari`, `pencereYonu` (dogu/bati/kuzey/guney/null), `bolge` (sessiz/normal).
+**Renkler (öğrenci ve görevli AYNI):** yeşil boş · mavi rezerve · kırmızı dolu · sarı molada. Lejant her zaman görünür.
 
 | Kural | Değer |
 |---|---|
-| Rezervasyon en erken | başlangıçtan 20 dk önce (güven skoruna göre değişir) |
-| Rezervasyon sonrası kapı QR'ı okutma süresi | 20 dk, okutmazsa rezervasyon **yanar** |
-| Yanma cezası | 30 dk yeni rezervasyon yasağı (skora göre uzar) |
-| Kapıdan sonra masa QR'ı | 10 dk içinde, yoksa masa boşalır |
-| Maks. oturum | 3 saat; bekleyen yoksa uzatılabilir (uzun çalışma için "süre uzat") |
-| Yemek molası | 60 dk, 4 saatte 1 kez |
-| İhtiyaç molası | 15 dk, saatte 1 kez |
-| Mola bitimine 5 dk kala | hatırlatma bildirimi |
-| Mola aşımı | bildirim → uzatabilir (−3 puan) → +10 dk sonra masa boşalır, görevliye bildirim |
-| Molasız çıkış | çıkış QR'ı okutup mola seçmediyse 20 dk içinde dönmezse otomatik çıkış, masa boşalır |
-| "Hâlâ burada mısın?" | belirli aralıklarla; 15 dk cevap yoksa masa "şüpheli" + görevliye bildirim |
-| Konum doğrulama | kapı QR'ı okutulurken tarayıcı konumu kütüphaneye ≤ 100 m olmalı (QR fotoğrafının paylaşılmasını önler). Demoda `SIMULATE_LOCATION` ile atlanabilir |
-| Şikâyet | sadece check-in yapmış ve şikâyet edilen masaya ≤ 2 masa mesafedeki kişiler; 15 dk içinde **2 farklı kişi → kullanıcıya uyarı**, **3+ farklı kişi → görevliye "masaya kontrole git"** bildirimi; şikâyet eden anonim |
-| Rezervasyonsuz gelen | kapı QR'ından sonra AI önerisiyle boş masalar gösterilir, masa QR'ı okutarak doğrudan oturur |
+| Kapı QR'ı | **Tek kapı QR'ı.** İçeride değilse → GİRİŞ; içerideyse (oturuyor) → ÇIKIŞ menüsü: tamamen çık / yemek molası / ihtiyaç molası |
+| Masa QR'ı | Kapıdan (giriş) sonra 10 dk geçerli; yoksa masa boşalır |
+| Konum | Kapıda ≤ 75 m. Görevli Demo menüsünden simüle konum: **Salonda** (kabul) / **Evde** (kapı reddedilir, 403) / **Kapalı** (kontrol yok) |
+| Rezervasyon türü | **anlık** (herkes; başlangıç şimdi) · **önceden** (sadece skor 80–100, günde 1; başlangıç ileri saat) |
+| Rezervasyon süresi | 1 / 2 / 3 / 4 saat |
+| Yanma | Başlangıçtan 20 dk içinde kapı QR'ı yoksa rezervasyon yanar (öğrenciye + görevliye bilgi bildirimi) |
+| Yemek molası | 60 dk, oturumda 1 kez |
+| İhtiyaç molası | 15 dk, saatte 1 kez; ekranda "Sonraki ihtiyaç molası hakkı: HH:MM" |
+| Mola uzatma | 1 kez +15 dk (−1 puan) |
+| Mola bitimine 5 dk kala | bildirim |
+| Mola aşımı | 5 dk tolerans → masa boşalır, −5, görevliye "masada eşya olabilir" |
+| Şikâyet | Masaya yapılır; kategori: gürültü / telefon / yemek / masa işgali / diğer (+ isteğe bağlı metin → AI özet). Şikâyet eden masasında oturuyor olmalı. Ağırlık = şikâyetçi skoru/100; 15 dk içinde farklı kişiler toplanır: toplam ≥ 2 → masadakine uyarı; ≥ 4 → görevliye "kontrole git". Görevli kuyruğu: **Doğrula** (masadakine −10) / **Sorun yok**. Şikâyet eden anonim |
+| Rezervasyonsuz gelen | Kapı GİRİŞ'inden sonra boş masanın QR'ını okutarak doğrudan oturur (AI önerisi gösterilir) |
 
 ### Güven skoru (100'den başlar, en fazla 100)
 
 | Olay | Puan |
 |---|---|
-| Rezervasyona gelmeme (yanma) | −15 |
-| Mola aşımı | −5 (her 10 dk) |
-| Mola/oturum uzatma (aşım sonrası) | −3 |
-| Gürültü uyarısı alma | −10 |
-| Görevli müdahalesi | −20 |
-| Asılsız şikâyet (görevli "asılsız" derse, şikâyet edene) | −5 |
+| Rezervasyona gelmeme (yanma) | −5 |
+| Mola aşımı (tolerans sonrası boşaltma) | −5 |
+| Mola uzatma | −1 |
+| Doğrulanmış şikâyet (görevli "Doğrula") | −10 |
 | Sorunsuz biten oturum | +2 |
 
-| Skor | Etki |
+**Yasak kademesi** — puan düşüren her olaydan sonra (uzatma −1 hariç), düşüş SONRASI skora göre yeni rezervasyon yasağı:
+
+| Skor | Yasak |
 |---|---|
-| 80–100 | normal: 20 dk önceden rezervasyon, maks 3 saat, ceza 30 dk |
-| 50–79 | 10 dk önceden, maks 2 saat, ceza 60 dk |
-| 20–49 | rezervasyon yok, sadece rezervasyonsuz oturma |
-| 0–19 | 24 saat yasak |
+| 80–100 | 30 dk |
+| 60–79 | 50 dk |
+| 40–59 | 1,5 saat |
+| 20–39 | 4 saat |
+| 0–19 | 12 saat |
+
+Öğrenci ekranında **puan geçmişi** (sebep + saat + değişim) ve "sonraki kademeye X puan" gösterilir.
 
 ## Yapay zekâ
 
@@ -108,6 +113,12 @@ Hata formatı: `{ "error": { "message": "..." } }` ve uygun durum kodu (400, 401
 | GET | /api/stats | - | `{ kurtarilanMasaSaat, yananRezervasyon, otomatikBosaltma, aktifUyari }` (görevli paneli değer sayacı) |
 | POST | /api/admin/time-skip | `{ dakika }` | `{ simdi }` |
 | POST | /api/admin/reset | - | `{ ok }` |
+| POST | /api/scan/door | `{ lat, lng }` | içeride değilse giriş: `{ islem:"giris", session, oneriler? }`; oturuyorsa `{ islem:"cikis_menu", session }` (sonra `POST /api/scan/exit`) |
+| GET | /api/staff/complaints | - | `ComplaintGroup[]` |
+| POST | /api/staff/complaints/:id/resolve | `{ karar: "dogrula"\|"sorun_yok" }` | `{ ok }` |
+| GET/POST | /api/admin/location | POST `{ mod: "salonda"\|"evde"\|"kapali" }` | `{ mod }` |
+
+**A Blok ekleri (13:55):** `POST /api/reservations { tableIds, tur: "anlik"|"onceden", baslangic?: ISO, sureSaat: 1–4 }`. `POST /api/complaints { tableId, kategori: "gurultu"|"telefon"|"yemek"|"masa_isgali"|"diger", metin? }` → `{ ok, analiz }`. `Table` += `pencereYonu, bolge` (eski `cephe, sessizBolge, kat:1` AI için korunur); `durum` artık `bos|rezerve|dolu|molada` (supheli yok). `User` += `puanGecmisi: [{ zaman, degisim, sebep, skor }]`, `kademe: { ad, min, max, yasakDk }`, `sonrakiKademeIcin: number|null`. `Session` += `tur, baslangic, sureSaat, kapiZamani, yemekMolasiKullanildi, sonrakiIhtiyacMolasi: ISO|null`. `ComplaintGroup`: `{ id, tableId, kategoriler: string[], toplamAgirlik, sayi, ozet, zaman, durum: "bekliyor"|"dogrulandi"|"sorun_yok" }`. Ayrıntı: `backend/CONTRACT.md` "A Blok".
 
 Sözleşmede olmayan bir alan adı ya da endpoint uydurmayın. Değişiklik gerekiyorsa önce bu tabloyu güncelleyin.
 
