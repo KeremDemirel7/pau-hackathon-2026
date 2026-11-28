@@ -12,7 +12,7 @@
   --bos: #16A34A;
   --rezerve: #2563EB;
   --dolu: #DC2626;
-  --molada: #F59E0B;
+  --molada: #EAB308;
   --supheli: #9333EA;
   --esyali: #EAB308;
   --dolu-gri: #CBD5E1;      /* öğrenci haritası: Dolu */
@@ -224,13 +224,13 @@ textarea:focus, select:focus, input:focus { border-color: var(--lacivert); outli
 /* Boyut: genişliği doldurur. Görevli paneli yatay oran için .kroki'ye --kroki-oran verebilir (ör. 1.5 / 1). */
 .kroki {
   position: relative; container-type: inline-size;
-  aspect-ratio: var(--kroki-oran, 1 / 1.08); width: 100%;
+  aspect-ratio: var(--kroki-oran, 1 / 0.92); width: 100%;
   background:
     radial-gradient(circle, #E2E8F0 1px, transparent 1.2px) 0 0 / 20px 20px,
     #fff;
   border: 3px solid var(--cizgi); border-radius: var(--radius);
   box-shadow: var(--golge);
-  --masa: clamp(34px, 10.2cqi, 64px);
+  --masa: clamp(26px, 8.6cqi, 60px);
 }
 .kroki-ic { position: absolute; inset: 8% 7.5% 9% 7.5%; }
 .cam { position: absolute; background: var(--cam); border-radius: 4px; }
@@ -254,10 +254,13 @@ textarea:focus, select:focus, input:focus { border-color: var(--lacivert); outli
   position: absolute; bottom: -3px; left: 50%; translate: -50% 0;
   width: 22%; height: 7px; background: #fff; border-left: 3px solid var(--lacivert); border-right: 3px solid var(--lacivert);
 }
-.sessiz {
-  position: absolute; border-radius: 12px;
-  background: rgba(30, 58, 138, .06);
-  border: 1.5px dashed rgba(30, 58, 138, .3);
+.sessiz-hucre {
+  position: absolute; translate: -50% -50%; width: 12.4%; height: 19.6%;
+  background: rgba(30, 58, 138, .09); border-radius: 8px; pointer-events: none;
+}
+.sessiz-etiket {
+  position: absolute; top: 2.2%; left: 8%; font-size: clamp(9px, 2.6cqi, 12px); font-weight: 700; color: var(--lacivert);
+  background: #fff; border-radius: 6px; padding: 0 5px; pointer-events: none; z-index: 1;
 }
 .sessiz span {
   position: absolute; top: 3px; left: 8px; font-size: clamp(10px, 2.7cqi, 13px); font-weight: 700; color: var(--lacivert); white-space: nowrap;
@@ -267,7 +270,7 @@ textarea:focus, select:focus, input:focus { border-color: var(--lacivert); outli
   width: var(--masa); height: var(--masa);
   border-radius: var(--radius-sm); border: 0;
   display: grid; place-items: center; padding: 0;
-  font-size: clamp(11px, 3.3cqi, 18px); font-weight: 800; color: #fff; letter-spacing: -0.02em;
+  font-size: clamp(9px, 2.7cqi, 16px); font-weight: 800; color: #fff; letter-spacing: -0.04em;
   background: var(--bos); cursor: pointer; font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 6px rgba(15,23,42,.18);
   transition: transform .15s, box-shadow .15s;
@@ -277,10 +280,11 @@ textarea:focus, select:focus, input:focus { border-color: var(--lacivert); outli
 /* Durum renkleri — lejantla aynı sınıflar (.lejant-renk.X) */
 .masa.bos, .lejant-renk.bos { background: var(--bos); }
 .masa.dolu-gri, .lejant-renk.dolu-gri { background: var(--dolu-gri); color: var(--dolu-gri-yazi); box-shadow: none; }
-.masa.benim, .lejant-renk.benim { background: var(--benim); }
+.masa.benim { outline: 3px solid var(--lacivert-koyu); outline-offset: 1px; z-index: 2; }
+.lejant-renk.benim { background: #fff; border: 3px solid var(--lacivert-koyu); }
 .masa.rezerve, .lejant-renk.rezerve { background: var(--rezerve); }
 .masa.dolu, .lejant-renk.dolu { background: var(--dolu); }
-.masa.molada, .lejant-renk.molada { background: var(--molada); color: #451A03; }
+.masa.molada, .lejant-renk.molada { background: var(--molada); color: #422006; }
 .masa.supheli, .lejant-renk.supheli { background: var(--supheli); }
 .masa.supheli { animation: yanip-son 1.4s ease-in-out infinite; }
 .masa.kapali { cursor: not-allowed; }

@@ -7,8 +7,29 @@ export const depo = {
   sil(k) { try { localStorage.removeItem(k); } catch { /* yoksay */ } },
 };
 
+// Oturum: öğrenci uygulaması "PAÜ hesabıyla" girişli açılır (varsayılan u1); arayüzde kullanıcı değiştirme YOK.
+// Demo: görevli panelindeki Demo menüsü localStorage['yervar.userId']'yi yazar; ikinci telefon/sekme için
+// ?demoKullanici=u2 → yalnızca o sekmeye (sessionStorage) uygulanır ve adres çubuğundan hemen silinir.
 const KULLANICI = 'yervar.userId';
-export const kullaniciId = () => depo.al(KULLANICI);
+const DEMO_SEKME = 'yervar.demoKullanici';
+const VARSAYILAN_KULLANICI = 'u1';
+const gecerliId = (v) => (typeof v === 'string' && /^u\d{1,2}$/.test(v) ? v : null);
+try {
+  const p = new URLSearchParams(location.search);
+  if (p.has('demoKullanici')) {
+    const id = gecerliId(p.get('demoKullanici'));
+    if (id) sessionStorage.setItem(DEMO_SEKME, id);
+    p.delete('demoKullanici');
+    const q = p.toString();
+    history.replaceState(history.state, '', location.pathname + (q ? `?${q}` : '') + location.hash);
+  }
+} catch { /* yoksay */ }
+export const kullaniciId = () => {
+  let sekme = null;
+  try { sekme = gecerliId(sessionStorage.getItem(DEMO_SEKME)); } catch { /* yoksay */ }
+  return sekme || gecerliId(depo.al(KULLANICI)) || VARSAYILAN_KULLANICI;
+};
+/** Sadece görevli panelinin Demo menüsü kullanır */
 export const kullaniciSec = (id) => depo.yaz(KULLANICI, id);
 export const kullaniciCikis = () => depo.sil(KULLANICI);
 

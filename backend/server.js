@@ -83,7 +83,7 @@ app.get('/api/tables', (req, res) => {
 
 app.post('/api/reservations', (req, res) => {
   const u = kimlik(req);
-  const s = rules.rezervasyonYap(u, govde(req).tableIds);
+  const s = rules.rezervasyonYap(u, govde(req));
   res.status(201).json(rules.sessionDTO(s));
 });
 
@@ -93,15 +93,24 @@ app.delete('/api/reservations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/scan/entrance', async (req, res) => {
-  const u = kimlik(req);
-  const { lat = null, lng = null } = govde(req);
-  const s = rules.kapiGiris(u, { lat, lng });
-  const cevap = { session: rules.sessionDTO(s) };
-  if (s.durum === 'iceride' && !s.tableId) {
+function oneriEkle(cevap) {
+  if (cevap.islem === 'giris' && cevap.session.durum === 'iceride' && !cevap.session.tableId) {
     cevap.oneriler = rankTables({ tables: rules.masalariHesapla(), filtre: BOS_FILTRE, now: now() }).oneriler;
   }
-  res.json(cevap);
+  return cevap;
+}
+
+app.post('/api/scan/door', (req, res) => {
+  const u = kimlik(req);
+  const { islem, session } = rules.kapiOkut(u);
+  res.json(oneriEkle({ islem, session: rules.sessionDTO(session) }));
+});
+
+app.post('/api/scan/entrance', (req, res) => {
+  const u = kimlik(req);
+  const { islem, session } = rules.kapiOkut(u);
+  const { oneriler } = oneriEkle({ islem, session: rules.sessionDTO(session) });
+  res.json(oneriler ? { session: rules.sessionDTO(session), oneriler } : { session: rules.sessionDTO(session) });
 });
 
 app.post('/api/scan/table', (req, res) => {
@@ -133,18 +142,36 @@ app.post('/api/session/still-here', (req, res) => {
 app.post('/api/complaints', async (req, res) => {
   const u = kimlik(req);
   const { tableId, metin } = govde(req);
-  rules.sikayetOnKontrol(u, tableId, metin);
-  let analiz;
-  try {
-    analiz = await ai.analyzeComplaint(metin);
-  } catch (e) {
-    console.error('analyzeComplaint hatası:', e);
+  let { kategori } = govde(req);
+  const metinVar = typeof metin === 'string' && metin.trim();
+  if (!kategori && metinVar) kategori = 'diger'; // eski istemci uyumu
+  rules.sikayetOnKontrol(u, tableId, kategori);
+  let analiz = null;
+  if (metinVar) {
+    try { analiz = await ai.analyzeComplaint(metin); } catch (e) { console.error('analyzeComplaint hatası:', e); }
   }
-  if (!analiz || typeof analiz !== 'object') analiz = { kategori: 'diger', ciddiyet: 1, ozet: String(metin).slice(0, 80) };
-  rules.tick(); // AI beklerken zaman/durum değişmiş olabilir: yeniden doğrula
-  const hedef = rules.sikayetOnKontrol(u, tableId, metin);
-  rules.sikayetKaydet(u, hedef, metin, analiz);
-  res.json({ ok: true, analiz });
+  if (!analiz || typeof analiz !== 'object') analiz = rules.varsayilanAnaliz(kategori, metinVar ? metin : null);
+  rules.tick(); // AI beklerken durum değişmiş olabilir: yeniden doğrula
+  const hedef = rules.sikayetOnKontrol(u, tableId, kategori);
+  const grup = rules.sikayetKaydet(u, hedef, kategori, analiz);
+  res.json({ ok: true, analiz, grup: { toplamAgirlik: grup.toplamAgirlik, sayi: grup.sayi } });
+});
+
+app.get('/api/staff/complaints', (req, res) => {
+  res.json(rules.sikayetGruplari());
+});
+
+app.post('/api/staff/complaints/:id/resolve', (req, res) => {
+  rules.sikayetKarar(req.params.id, govde(req).karar);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/location', (req, res) => {
+  res.json({ mod: rules.konumModu() });
+});
+
+app.post('/api/admin/location', (req, res) => {
+  res.json({ mod: rules.konumAyarla(govde(req).mod) });
 });
 
 app.post('/api/ai/recommend', async (req, res) => {

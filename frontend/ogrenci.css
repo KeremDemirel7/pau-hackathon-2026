@@ -261,3 +261,25 @@ dialog.sheet[open] { animation: sheet-gir .28s cubic-bezier(.2, .8, .2, 1); }
 }
 .neden-masa.kucuk-baslik { font-size: 22px; }
 .cip-puan { font-size: 12px; font-weight: 700; opacity: .8; }
+
+/* ---------- A Blok ekleri ---------- */
+.rez-segment { display: flex; width: 100%; }
+.rez-segment button { flex: 1; min-height: 48px; font-size: 15px; display: grid; place-items: center; line-height: 1.2; }
+.rez-segment button:disabled { opacity: .5; cursor: not-allowed; }
+.rez-segment small { font-size: 11px; font-weight: 600; }
+.kat-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.kat-btn { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--cizgi); background: #fff; font: inherit; font-weight: 700; font-size: 14px; color: var(--yazi); cursor: pointer; }
+.kat-btn[aria-pressed="true"] { background: var(--lacivert); color: #fff; border-color: var(--lacivert); }
+.hak-liste { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 6px; }
+.hak-liste li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.puan-gecmis { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }
+.puan-gecmis li { display: grid; grid-template-columns: 48px 1fr auto; gap: 8px; font-size: 14px; align-items: baseline; }
+.pg-saat { color: var(--yazi-soluk); font-variant-numeric: tabular-nums; }
+.puan-gecmis b.eksi, .puan-olaylar b.eksi { color: var(--dolu); }
+.puan-gecmis b.arti, .puan-olaylar b.arti { color: var(--bos); }
+.puan-detay { margin-top: 8px; }
+.puan-detay summary { cursor: pointer; font-weight: 700; color: var(--lacivert); min-height: 44px; display: flex; align-items: center; }
+
+.pau-rozet { font-size: 11px; font-weight: 700; color: #fff; background: rgba(255,255,255,.18); border-radius: 999px; padding: 3px 8px; }
+.ust-sag { flex-wrap: wrap; justify-content: flex-end; }
+span.ust-ad { color: #fff; font-weight: 700; font-size: 14px; }

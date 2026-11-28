@@ -16,21 +16,20 @@
   <header class="ust">
     <div class="ust-ic">
       <div class="logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar</div>
-      <div class="ust-sag" id="ust-sag" hidden>
+      <div class="ust-sag" id="ust-sag">
         <button type="button" class="skor-btn" id="ust-skor" aria-haspopup="dialog" aria-controls="guven-panel"></button>
-        <button type="button" class="ust-ad" id="ust-ad" title="Kullanıcı değiştir"></button>
+        <span class="pau-rozet">🎓 PAÜ hesabıyla giriş yapıldı</span><span class="ust-ad" id="ust-ad"></span>
       </div>
     </div>
   </header>
 
   <!-- Giriş -->
   <main id="giris" class="sayfa" hidden>
-    <div class="giris-kahraman">
-      <h1 class="giris-logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar</h1>
-      <p class="giris-slogan">Kütüphanede yerin hazır</p>
+    <div class="kart bos-durum">
+      <p class="kart-baslik">Oturum açılamadı</p>
+      <p class="soluk">Oturum açılamadı, sayfayı yenile.</p>
+      <button type="button" class="btn tam" onclick="location.reload()">Sayfayı yenile</button>
     </div>
-    <h2 class="kart-baslik">Kim olarak giriş yapıyorsun?</h2>
-    <ul class="kullanici-liste" id="kullanici-liste"></ul>
   </main>
 
   <!-- Uygulama -->
@@ -68,10 +67,6 @@
 
       <p class="doluluk-satir" id="doluluk-satir"><span class="sayi">– boş masa</span></p>
 
-      <div class="segment kat-sekme" id="kat-secici" role="group" aria-label="Kat">
-        <button type="button" data-deger="1">1. Kat</button>
-        <button type="button" data-deger="2">2. Kat</button>
-      </div>
       <ul class="lejant" id="lejant" aria-label="Renklerin anlamı"></ul>
       <div id="kroki"></div>
     </section>
@@ -87,7 +82,8 @@
     <section id="sekme-sikayet" class="ekran" aria-labelledby="baslik-sikayet" hidden>
       <h1 class="ekran-baslik" id="baslik-sikayet">Şikâyet</h1>
       <form class="kart" id="sikayet-form">
-        <p class="soluk kucuk">Çevrendeki bir masa seni rahatsız ediyorsa bildir. Şikâyetin anonimdir. Sadece masanda otururken şikâyet edebilirsin.</p>
+        <p class="soluk kucuk">Çevrendeki bir masa seni rahatsız ediyorsa bildir. Şikâyetin anonimdir. Şikâyet için masanda oturuyor olmalısın.</p>
+        <p class="uyari-kutu" id="sikayet-uyari" hidden></p>
         <div class="alan" id="yakin-alan" hidden>
           <span>Yakınındaki masalar</span>
           <div class="cip-satir" id="yakin-masalar"></div>
@@ -96,9 +92,13 @@
           <span>Masa</span>
           <select id="sikayet-masa" required><option value="">Masa seç</option></select>
         </label>
+        <div class="alan">
+          <span id="kat-et">Kategori</span>
+          <div class="kat-grid" id="sikayet-kategori" role="group" aria-labelledby="kat-et"></div>
+        </div>
         <label class="alan">
-          <span>Ne oluyor?</span>
-          <textarea id="sikayet-metin" rows="3" required placeholder="ör. yan masada sürekli telefonla konuşuyorlar"></textarea>
+          <span>Ayrıntı (isteğe bağlı)</span>
+          <textarea id="sikayet-metin" rows="3" placeholder="ör. yan masada sürekli telefonla konuşuyorlar"></textarea>
         </label>
         <button type="submit" class="btn tam" id="sikayet-btn">Şikâyeti gönder</button>
       </form>

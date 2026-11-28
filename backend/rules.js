@@ -1,58 +1,39 @@
-// Tüm iş kuralı sabitleri (tek yer) + kural motoru + iş akışları.
+// A Blok: tüm iş kuralı sabitleri (tek yer) + kural motoru + iş akışları.
 import { now } from './clock.js';
-import { db, yeniOturum, bildirimEkle } from './data.js';
+import { db, yeniOturum, bildirimEkle, yeniId } from './data.js';
 
 // ---------------------------------------------------------------- Sabitler
 export const DK = 60_000;
 export const SAAT = 60 * DK;
 
-// Güven skoru bantları
-export const SEVIYELER = {
-  normal: { min: 80, onceden: 20, maksOturumSaat: 3, cezaDk: 30, rezervasyon: true },
-  kisitli: { min: 50, onceden: 10, maksOturumSaat: 2, cezaDk: 60, rezervasyon: true },
-  rezervasyonsuz: { min: 20, onceden: 0, maksOturumSaat: 2, cezaDk: 60, rezervasyon: false },
-  yasakli: { min: 0, onceden: 0, maksOturumSaat: 0, cezaDk: 0, rezervasyon: false },
-};
+export const PUAN = { gelmeme: -5, molaAsimi: -5, molaUzatma: -1, sikayetDogrulandi: -10, sorunsuzOturum: 2 };
 export const SKOR_MAX = 100;
 export const SKOR_MIN = 0;
-export const YASAK_SAAT = 24;
+export const KADEMELER = [
+  { ad: 'Güvenilir', min: 80, max: 100, yasakDk: 30 },
+  { ad: 'İyi', min: 60, max: 79, yasakDk: 50 },
+  { ad: 'Orta', min: 40, max: 59, yasakDk: 90 },
+  { ad: 'Düşük', min: 20, max: 39, yasakDk: 240 },
+  { ad: 'Kritik', min: 0, max: 19, yasakDk: 720 },
+];
 
-export const PUAN = {
-  YANMA: -15,
-  MOLA_ASIM: -5,
-  UZATMA_ASIM_SONRASI: -3,
-  GURULTU_UYARI: -10,
-  GOREVLI_MUDAHALE: -20,
-  ASILSIZ_SIKAYET: -5,
-  SORUNSUZ_OTURUM: 2,
-};
-
-export const MASA_QR_SURE_DK = 10; // kapıdan sonra masa QR'ı
+export const KONUM_YARICAP_M = 75;
+export const MASA_QR_SURE_DK = 10;
+export const YANMA_DK = 20;
 export const YEMEK_MOLA_DK = 60;
-export const YEMEK_MOLA_ARALIK_DK = 240; // 4 saatte 1
 export const IHTIYAC_MOLA_DK = 15;
-export const IHTIYAC_MOLA_ARALIK_DK = 60; // saatte 1
+export const IHTIYAC_ARALIK_DK = 60;
+export const MOLA_UZATMA_DK = 15;
 export const MOLA_HATIRLATMA_ONCE_DK = 5;
-export const MOLA_ASIM_CEZA_ARALIK_DK = 10;
-export const MOLA_ASIM_TOLERANS_DK = 10; // molaBitis + 10 dk → masa boşalır
-export const MOLA_UZATMA_DK = 10;
-export const CIKIS_DONUS_DK = 20; // molasız çıkış
-export const OTURUM_UZATMA_DK = 60;
-export const OTURUM_BITIS_TOLERANS_DK = 10;
-export const HALA_BURADA_ARALIK = 90; // dk
-export const HALA_BURADA_CEVAP_DK = 15;
-export const SIKAYET_MESAFE = 30;
+export const MOLA_TOLERANS_DK = 5;
 export const SIKAYET_PENCERE_DK = 15;
 export const SIKAYET_UYARI_ESIK = 2;
-export const SIKAYET_KONTROL_ESIK = 3;
-export const KONUM_YARICAP_M = 100;
-export const KUTUPHANE_KONUM = { lat: 37.7425, lng: 29.095 };
+export const SIKAYET_KONTROL_ESIK = 4;
+export const ONCEDEN_MIN_SKOR = 80;
+export const VARSAYILAN_SURE_SAAT = 2;
 export const GRUP_MAKS = 4;
-
-const MOLA = {
-  yemek: { sure: YEMEK_MOLA_DK, aralik: YEMEK_MOLA_ARALIK_DK, ad: 'Yemek', aralikAd: '4 saatte' },
-  ihtiyac: { sure: IHTIYAC_MOLA_DK, aralik: IHTIYAC_MOLA_ARALIK_DK, ad: 'İhtiyaç', aralikAd: 'saatte' },
-};
+export const KATEGORILER = { gurultu: 'Gürültü', telefon: 'Telefon', yemek: 'Yemek', masa_isgali: 'Masa işgali', diger: 'Diğer' };
+const ANALIZ_KATEGORI = { gurultu: 'ses', telefon: 'telefon', yemek: 'diger', masa_isgali: 'hareket', diger: 'diger' };
 
 // ---------------------------------------------------------------- Yardımcılar
 export class HttpError extends Error {
@@ -69,15 +50,15 @@ export function saat(t) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export function seviye(skor) {
-  if (skor >= SEVIYELER.normal.min) return 'normal';
-  if (skor >= SEVIYELER.kisitli.min) return 'kisitli';
-  if (skor >= SEVIYELER.rezervasyonsuz.min) return 'rezervasyonsuz';
-  return 'yasakli';
+export function kademe(skor) {
+  return KADEMELER.find((k) => skor >= k.min && skor <= k.max) || KADEMELER[KADEMELER.length - 1];
 }
-const seviyeBilgi = (user) => SEVIYELER[seviye(user.guvenSkoru)];
+export function sonrakiKademeIcin(skor) {
+  const i = KADEMELER.indexOf(kademe(skor));
+  return i <= 0 ? null : KADEMELER[i - 1].min - skor;
+}
 
-const AKTIF_DURUMLAR = new Set(['rezerve', 'iceride', 'oturuyor', 'molada', 'cikti']);
+const AKTIF_DURUMLAR = new Set(['rezerve', 'iceride', 'oturuyor', 'molada']);
 const aktifMi = (s) => AKTIF_DURUMLAR.has(s.durum);
 const masalari = (s) => [s.tableId, ...s.grupMasalari].filter(Boolean);
 
@@ -94,20 +75,6 @@ function masadakiOturum(tableId) {
   return db.sessions.find((s) => aktifMi(s) && masalari(s).includes(tableId)) || null;
 }
 
-export function mesafe(a, b) {
-  if (!a || !b || a.kat !== b.kat) return Infinity;
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-function haversineM(a, b) {
-  const R = 6_371_000;
-  const rad = (d) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
 // CONTRACT.md güneş kuralı
 export function gunesli(table, t = now()) {
   if (table.camKenari !== true) return false;
@@ -119,138 +86,90 @@ export function gunesli(table, t = now()) {
 }
 
 // ---------------------------------------------------------------- Puan / bildirim / boşaltma
-function puanDegistir(user, delta, t, session = null) {
-  if (!user || !delta) return;
+export function puanDegistir(user, degisim, sebep, { t = now(), session = null, yasak = true } = {}) {
+  if (!user || !degisim) return;
   const eski = user.guvenSkoru;
-  user.guvenSkoru = Math.max(SKOR_MIN, Math.min(SKOR_MAX, eski + delta));
-  if (delta < 0 && session) session.cezaAldi = true;
-  if (eski >= SEVIYELER.rezervasyonsuz.min && user.guvenSkoru < SEVIYELER.rezervasyonsuz.min) {
-    user.cezaBitis = Math.max(user.cezaBitis || 0, t + YASAK_SAAT * SAAT);
-    bildirimEkle({ userId: user.id, tur: 'bilgi', mesaj: `Güven skorun ${user.guvenSkoru}'e düştü: 24 saat kütüphane sistemi kullanımın yasaklandı.`, zaman: t });
+  user.guvenSkoru = Math.max(SKOR_MIN, Math.min(SKOR_MAX, eski + degisim));
+  if (user.guvenSkoru !== eski) {
+    user.puanGecmisi.unshift({ zaman: t, degisim: user.guvenSkoru - eski, sebep, skor: user.guvenSkoru });
+  }
+  if (degisim < 0) {
+    if (session) session.sorunVar = true;
+    if (yasak) user.cezaBitis = Math.max(user.cezaBitis || 0, t + kademe(user.guvenSkoru).yasakDk * DK);
   }
 }
 
 function kurtar(s, t) {
-  const user = kullanici(s.userId);
-  for (const _ of masalari(s)) {
-    const ms = s.oturumBitis != null
-      ? Math.max(0, s.oturumBitis - t)
-      : (user ? seviyeBilgi(user).maksOturumSaat || SEVIYELER.kisitli.maksOturumSaat : 3) * SAAT;
-    db.stats.kurtarilanMasaSaat += ms / SAAT;
-  }
+  const kalan = s.oturumBitis != null ? Math.max(0, s.oturumBitis - t) : 2 * SAAT;
+  db.stats.kurtarilanMasaSaat += (kalan / SAAT) * Math.max(1, masalari(s).length);
 }
 
-// Oturumu bitirir. otomatik: sistem/görevli boşalttı → istatistik.
-function bitir(s, t, { otomatik = false } = {}) {
-  if (otomatik) {
-    kurtar(s, t);
-    db.stats.otomatikBosaltma += masalari(s).length;
-  }
+function bitir(s, t, { sorunsuzPuan = false } = {}) {
   s.durum = 'bitti';
   s.bitisZamani = t;
-  if (s.oturmaBaslangic != null && !s.cezaAldi) {
-    const user = kullanici(s.userId);
-    puanDegistir(user, PUAN.SORUNSUZ_OTURUM, t);
-    bildirimEkle({ userId: s.userId, tur: 'bilgi', mesaj: `Oturumun sorunsuz tamamlandı: +${PUAN.SORUNSUZ_OTURUM} güven puanı.`, tableId: s.tableId, zaman: t });
+  if (sorunsuzPuan && s.oturmaBaslangic != null && !s.sorunVar) {
+    puanDegistir(kullanici(s.userId), PUAN.sorunsuzOturum, 'Sorunsuz oturum', { t });
   }
 }
 
 // ---------------------------------------------------------------- Kural motoru
-// Her oturum için sıradaki zamanlı olay. Büyük zaman atlamalarında olaylar sırayla, birer kez işlenir.
 function siradakiOlay(s) {
   const olaylar = [];
   const ekle = (t, oncelik, run) => olaylar.push({ t, oncelik, run });
+  const user = kullanici(s.userId);
 
   switch (s.durum) {
     case 'rezerve':
-      ekle(s.sonGecerlilik, 0, (t) => {
-        const user = kullanici(s.userId);
+      ekle(s.baslangic + YANMA_DK * DK, 0, (t) => {
         s.durum = 'yandi';
         s.bitisZamani = t;
         db.stats.yananRezervasyon += 1;
-        kurtar(s, t);
-        puanDegistir(user, PUAN.YANMA, t, s);
-        const cezaDk = Math.max(seviyeBilgi(user).cezaDk, SEVIYELER.normal.cezaDk);
-        user.cezaBitis = Math.max(user.cezaBitis || 0, t + cezaDk * DK);
-        bildirimEkle({
-          userId: s.userId, tur: 'yandi', tableId: s.tableId, zaman: t,
-          mesaj: `${masalari(s).join(', ')} rezervasyonun yandı: kapı QR'ı zamanında okutulmadı (${PUAN.YANMA} puan). ${saat(user.cezaBitis)}'e kadar yeni rezervasyon yapamazsın.`,
-        });
+        puanDegistir(user, PUAN.gelmeme, 'Rezervasyona gelmedi', { t });
+        const m = masalari(s).join(', ');
+        bildirimEkle({ userId: s.userId, tur: 'rezervasyon_yandi', tableId: s.tableId, zaman: t,
+          mesaj: `${m} rezervasyonun yandı: ${YANMA_DK} dk içinde kapı QR'ı okutulmadı (${PUAN.gelmeme} puan). ${saat(user.cezaBitis)}'e kadar yeni rezervasyon yapamazsın.` });
+        bildirimEkle({ rol: 'gorevli', tur: 'yanma_bilgi', tableId: s.tableId, zaman: t,
+          mesaj: `${m} rezervasyonu yandı (${user.ad.split(' ')[0]}), masa boşaltıldı.` });
       });
       break;
     case 'iceride':
       ekle(s.sonGecerlilik, 0, (t) => {
-        const masaVardi = masalari(s).length > 0;
-        bitir(s, t, { otomatik: masaVardi });
-        bildirimEkle({
-          userId: s.userId, tur: masaVardi ? 'otomatik_cikis' : 'bilgi', tableId: s.tableId, zaman: t,
-          mesaj: masaVardi
-            ? `${s.tableId} masasının QR'ı ${MASA_QR_SURE_DK} dk içinde okutulmadı; masa boşaltıldı.`
-            : `Kapıdan girdikten sonra ${MASA_QR_SURE_DK} dk içinde masaya oturulmadı; giriş kaydın kapandı.`,
-        });
+        bitir(s, t);
+        bildirimEkle({ userId: s.userId, tur: 'masa_qr_suresi', tableId: s.tableId, zaman: t,
+          mesaj: `Kapıdan girdikten sonra ${MASA_QR_SURE_DK} dk içinde masa QR'ı okutulmadı; ${s.tableId ? `${s.tableId} masası boşaltıldı` : 'giriş kaydın kapandı'}.` });
       });
       break;
     case 'oturuyor':
-      if (s.halaBuradaSoruldu == null) {
-        ekle(s.halaRef + HALA_BURADA_ARALIK * DK, 1, (t) => {
-          s.halaBuradaSoruldu = t;
-          bildirimEkle({ userId: s.userId, tur: 'hala_burada', tableId: s.tableId, zaman: t, mesaj: `Hâlâ burada mısın? ${HALA_BURADA_CEVAP_DK} dk içinde "Hâlâ buradayım" demezsen masan şüpheli işaretlenir.` });
-        });
-      } else if (!s.supheli) {
-        ekle(s.halaBuradaSoruldu + HALA_BURADA_CEVAP_DK * DK, 1, (t) => {
-          s.supheli = true;
-          bildirimEkle({ rol: 'gorevli', tur: 'supheli', tableId: s.tableId, sessionId: s.id, zaman: t, mesaj: `${s.tableId} masası şüpheli: "Hâlâ burada mısın?" sorusu ${HALA_BURADA_CEVAP_DK} dk'dır cevapsız. Masada eşya var, kimse yok olabilir.` });
-        });
-      }
-      if (!s.oturumBitisBildirildi) {
-        ekle(s.oturumBitis, 2, (t) => {
-          s.oturumBitisBildirildi = true;
-          bildirimEkle({ userId: s.userId, tur: 'bilgi', tableId: s.tableId, zaman: t, mesaj: `Oturum süren doldu. ${OTURUM_BITIS_TOLERANS_DK} dk içinde süreyi uzatmazsan masan boşaltılır.` });
-        });
-      }
-      ekle(s.oturumBitis + OTURUM_BITIS_TOLERANS_DK * DK, 3, (t) => {
-        bitir(s, t);
-        bildirimEkle({ userId: s.userId, tur: 'bilgi', tableId: s.tableId, zaman: t, mesaj: `Oturumun sona erdi, ${s.tableId} masası boşaltıldı.` });
+      ekle(s.oturumBitis, 0, (t) => {
+        bitir(s, t, { sorunsuzPuan: true });
+        bildirimEkle({ userId: s.userId, tur: 'oturum_bitti', tableId: s.tableId, zaman: t, mesaj: `Oturum süren doldu, ${s.tableId} masası boşaltıldı.` });
       });
       break;
-    case 'molada': {
+    case 'molada':
       if (!s.hatirlatma) {
         ekle(s.molaBitis - MOLA_HATIRLATMA_ONCE_DK * DK, 0, (t) => {
           s.hatirlatma = true;
           bildirimEkle({ userId: s.userId, tur: 'mola_hatirlatma', tableId: s.tableId, zaman: t, mesaj: `Molanın bitmesine ${MOLA_HATIRLATMA_ONCE_DK} dk kaldı. ${s.tableId} masana dönmeyi unutma.` });
         });
       }
-      const bosaltma = s.molaBitis + (s.molaTolerans ?? MOLA_ASIM_TOLERANS_DK) * DK;
-      const cezaZamani = s.molaBitis + s.asimCezaSayisi * MOLA_ASIM_CEZA_ARALIK_DK * DK;
-      if (cezaZamani <= bosaltma) {
-        ekle(cezaZamani, 1, (t) => {
-          s.asimCezaSayisi += 1;
-          puanDegistir(kullanici(s.userId), PUAN.MOLA_ASIM, t, s);
-          bildirimEkle({
-            userId: s.userId, tur: 'mola_asim', tableId: s.tableId, zaman: t,
-            mesaj: s.asimCezaSayisi === 1
-              ? `Mola süren aşıldı (${PUAN.MOLA_ASIM} puan). Molanı uzatabilir ya da masana dönebilirsin; ${MOLA_ASIM_TOLERANS_DK} dk içinde dönmezsen masan boşaltılır.`
-              : `Mola aşımı sürüyor (${PUAN.MOLA_ASIM} puan).`,
-          });
-        });
-      }
-      ekle(bosaltma, 2, (t) => {
-        bitir(s, t, { otomatik: true });
-        bildirimEkle({ userId: s.userId, tur: 'otomatik_cikis', tableId: s.tableId, zaman: t, mesaj: `Moladan dönmediğin için ${s.tableId} masan boşaltıldı.` });
-        bildirimEkle({ rol: 'gorevli', tur: 'masa_bosaldi', tableId: s.tableId, sessionId: s.id, zaman: t, mesaj: `${s.tableId} masası mola aşımı nedeniyle boşaltıldı. Masada kalan eşyaları emanete alın.` });
+      ekle(s.molaBitis + MOLA_TOLERANS_DK * DK, 1, (t) => {
+        kurtar(s, t);
+        db.stats.otomatikBosaltma += 1;
+        bitir(s, t);
+        puanDegistir(user, PUAN.molaAsimi, 'Mola aşımı', { t, session: s });
+        bildirimEkle({ userId: s.userId, tur: 'mola_asim', tableId: s.tableId, zaman: t,
+          mesaj: `Mola süren aşıldı: ${s.tableId} masan boşaltıldı (${PUAN.molaAsimi} puan). ${saat(user.cezaBitis)}'e kadar yeni rezervasyon yapamazsın.` });
+        bildirimEkle({ rol: 'gorevli', tur: 'esya_olabilir', tableId: s.tableId, sessionId: s.id, zaman: t,
+          mesaj: `${s.tableId}: mola aşıldı, masa boşaltıldı — masada eşya olabilir.` });
       });
-      break;
-    }
-    case 'cikti':
-      ekle(s.sonGecerlilik, 0, (t) => {
-        bitir(s, t, { otomatik: true });
-        bildirimEkle({ userId: s.userId, tur: 'otomatik_cikis', tableId: s.tableId, zaman: t, mesaj: `${CIKIS_DONUS_DK} dk içinde dönmediğin için otomatik çıkış yapıldı; ${s.tableId} masası boşaltıldı.` });
+      ekle(s.oturumBitis, 2, (t) => {
+        bitir(s, t, { sorunsuzPuan: true });
+        bildirimEkle({ userId: s.userId, tur: 'oturum_bitti', tableId: s.tableId, zaman: t, mesaj: `Oturum süren doldu, ${s.tableId} masası boşaltıldı.` });
       });
       break;
     default:
       return null;
   }
-  if (!olaylar.length) return null;
   olaylar.sort((a, b) => a.t - b.t || a.oncelik - b.oncelik);
   return olaylar[0];
 }
@@ -259,7 +178,7 @@ export function tick() {
   const simdi = now();
   for (const s of db.sessions) {
     let koruma = 0;
-    while (aktifMi(s) && koruma++ < 500) {
+    while (aktifMi(s) && koruma++ < 50) {
       const olay = siradakiOlay(s);
       if (!olay || olay.t > simdi) break;
       olay.run(olay.t);
@@ -272,37 +191,49 @@ export function sessionDTO(s) {
   if (!s) return null;
   let sonGecerlilik = s.sonGecerlilik;
   if (s.durum === 'oturuyor') sonGecerlilik = s.oturumBitis;
-  else if (s.durum === 'molada') sonGecerlilik = s.molaBitis + (s.molaTolerans ?? MOLA_ASIM_TOLERANS_DK) * DK;
+  else if (s.durum === 'molada') sonGecerlilik = s.molaBitis + MOLA_TOLERANS_DK * DK;
+  else if (s.durum === 'rezerve') sonGecerlilik = s.baslangic + YANMA_DK * DK;
   return {
     id: s.id,
     userId: s.userId,
     tableId: s.tableId,
     durum: s.durum,
+    tur: s.tur,
     rezervasyonZamani: iso(s.rezervasyonZamani),
+    baslangic: iso(s.baslangic),
+    sureSaat: s.sureSaat,
+    kapiZamani: iso(s.kapiZamani),
     sonGecerlilik: iso(sonGecerlilik),
     molaTuru: s.molaTuru,
     molaBitis: iso(s.molaBitis),
     oturumBitis: iso(s.oturumBitis),
     grupMasalari: [...s.grupMasalari],
-    halaBuradaSoruldu: iso(s.halaBuradaSoruldu),
+    halaBuradaSoruldu: null,
     uzatildi: s.uzatildi,
+    molaUzatildi: s.molaUzatildi,
+    yemekMolasiKullanildi: s.yemekMolasiKullanildi,
+    sonrakiIhtiyacMolasi: iso(s.sonrakiIhtiyacMolasi),
   };
 }
 
 export function userDTO(u) {
   const t = now();
+  const k = kademe(u.guvenSkoru);
   return {
     id: u.id,
     ad: u.ad,
     guvenSkoru: u.guvenSkoru,
-    seviye: seviye(u.guvenSkoru),
+    seviye: k.ad,
+    kademe: { ...k },
+    sonrakiKademeIcin: sonrakiKademeIcin(u.guvenSkoru),
     cezaBitis: u.cezaBitis && u.cezaBitis > t ? iso(u.cezaBitis) : null,
+    puanGecmisi: u.puanGecmisi.map((p) => ({ ...p, zaman: iso(p.zaman) })),
     aktifOturum: sessionDTO(aktifOturum(u.id)),
   };
 }
 
 export function notificationDTO(n) {
-  const { sessionId, ...dis } = n; // sessionId iç alan
+  const { sessionId, groupId, ...dis } = n;
   return { ...dis, zaman: iso(n.zaman) };
 }
 
@@ -317,11 +248,8 @@ export function masalariHesapla(t = now()) {
     if (s) {
       kullaniciAd = kullanici(s.userId)?.ad ?? null;
       if (s.durum === 'rezerve' || s.durum === 'iceride') durum = 'rezerve';
-      else if (s.durum === 'oturuyor') {
-        const cevapsiz = s.halaBuradaSoruldu != null && t > s.halaBuradaSoruldu + HALA_BURADA_CEVAP_DK * DK;
-        durum = s.supheli || cevapsiz ? 'supheli' : 'dolu';
-      } else durum = 'molada'; // molada / cikti
-      esyaliBos = durum === 'supheli' || (s.durum === 'molada' && t > s.molaBitis) || s.durum === 'cikti';
+      else if (s.durum === 'oturuyor') durum = 'dolu';
+      else { durum = 'molada'; esyaliBos = t > s.molaBitis; }
     }
     return { ...tb, durum, gunesli: gunesli(tb, t), kullaniciAd, esyaliBos };
   });
@@ -338,61 +266,71 @@ export function istatistik() {
     kurtarilanMasaSaat: Math.round(db.stats.kurtarilanMasaSaat * 10) / 10,
     yananRezervasyon: db.stats.yananRezervasyon,
     otomatikBosaltma: db.stats.otomatikBosaltma,
-    aktifUyari: db.notifications.filter((n) => n.rol === 'gorevli' && !n.cozuldu).length,
+    aktifUyari: db.notifications.filter((n) => n.rol === 'gorevli' && !n.cozuldu && n.tur !== 'yanma_bilgi').length,
   };
 }
 
-// ---------------------------------------------------------------- İş akışları
-function yasakKontrol(user) {
-  if (seviye(user.guvenSkoru) === 'yasakli' && user.cezaBitis && user.cezaBitis <= now()) {
-    // 24 saatlik yasak bitti: skoru rezervasyonsuz bandın alt sınırına çek
-    user.guvenSkoru = SEVIYELER.rezervasyonsuz.min;
-    user.cezaBitis = null;
-  }
-  if (seviye(user.guvenSkoru) === 'yasakli') {
-    const bitis = user.cezaBitis ? ` (bitiş: ${saat(user.cezaBitis)})` : '';
-    throw hata(403, `Güven skorun 20'nin altında: 24 saat yasaklısın${bitis}.`);
-  }
+// ---------------------------------------------------------------- Konum
+export const KONUM_MODLARI = ['salonda', 'evde', 'kapali'];
+export function konumModu() { return db.konumMod; }
+export function konumAyarla(mod) {
+  if (!KONUM_MODLARI.includes(mod)) throw hata(400, 'mod "salonda", "evde" veya "kapali" olmalı.');
+  db.konumMod = mod;
+  return db.konumMod;
+}
+function konumKontrol() {
+  if (db.konumMod === 'evde') throw hata(403, 'Kütüphanede değilsin: konumun salondan uzak (≤ 75 m olmalı).');
 }
 
-export function rezervasyonYap(user, tableIds) {
+// ---------------------------------------------------------------- Rezervasyon
+const gunAnahtari = (t) => new Date(t).toDateString();
+
+export function rezervasyonYap(user, { tableIds, tur = 'anlik', baslangic, sureSaat } = {}) {
   const t = now();
   if (!Array.isArray(tableIds) || tableIds.length < 1 || tableIds.length > GRUP_MAKS
     || !tableIds.every((id) => typeof id === 'string' && id)) {
     throw hata(400, `tableIds 1–${GRUP_MAKS} masa kodundan oluşan bir liste olmalı.`);
   }
   if (new Set(tableIds).size !== tableIds.length) throw hata(400, 'Aynı masa birden fazla kez seçilemez.');
+  if (tur !== 'anlik' && tur !== 'onceden') throw hata(400, 'tur "anlik" veya "onceden" olmalı.');
+  const sure = sureSaat == null ? VARSAYILAN_SURE_SAAT : Number(sureSaat);
+  if (!Number.isInteger(sure) || sure < 1 || sure > 4) throw hata(400, 'sureSaat 1–4 arası bir tamsayı olmalı.');
   for (const id of tableIds) if (!masa(id)) throw hata(404, `${id} adlı masa bulunamadı.`);
-  yasakKontrol(user);
-  const sv = seviyeBilgi(user);
-  if (!sv.rezervasyon) {
-    throw hata(403, 'Güven skorun 50\'nin altında olduğu için rezervasyon yapamazsın; kapı QR\'ını okutup boş bir masaya doğrudan oturabilirsin.');
+  if (user.cezaBitis && user.cezaBitis > t) throw hata(403, `Rezervasyon yasağın var: ${saat(user.cezaBitis)}'e kadar.`);
+
+  let bas = t;
+  if (tur === 'onceden') {
+    if (user.guvenSkoru < ONCEDEN_MIN_SKOR) throw hata(403, 'Önceden rezervasyon sadece 80–100 puan için.');
+    if (user.oncedenGunu === gunAnahtari(t)) throw hata(409, 'Önceden rezervasyon günde 1 kez yapılabilir.');
+    bas = baslangic ? new Date(baslangic).getTime() : NaN;
+    if (!Number.isFinite(bas)) throw hata(400, 'baslangic geçerli bir tarih-saat olmalı.');
+    if (bas <= t) throw hata(400, 'Önceden rezervasyonun başlangıcı ileri bir saat olmalı.');
+    if (gunAnahtari(bas) !== gunAnahtari(t)) throw hata(400, 'Önceden rezervasyon aynı gün içinde olmalı.');
   }
-  if (user.cezaBitis && user.cezaBitis > t) {
-    throw hata(403, `Yanan rezervasyon cezan var: ${saat(user.cezaBitis)}'e kadar yeni rezervasyon yapamazsın.`);
-  }
+
   const mevcut = aktifOturum(user.id);
-  // Rezervasyonsuz kapı girişiyle açılmış (masasız) 'iceride' kaydı engel değildir: sessizce kapatılır.
   const masasizGiris = mevcut && mevcut.durum === 'iceride' && !mevcut.tableId;
   if (mevcut && !masasizGiris) throw hata(409, 'Zaten aktif bir rezervasyonun ya da oturumun var.');
   const tables = masalariHesapla(t);
   for (const id of tableIds) {
-    const tb = tables.find((x) => x.id === id);
-    if (tb.durum !== 'bos') throw hata(409, `${id} masası boş değil.`);
+    if (tables.find((x) => x.id === id).durum !== 'bos') throw hata(409, `${id} masası boş değil.`);
   }
-  if (masasizGiris) {
-    mevcut.durum = 'bitti'; // puan/istatistik etkisi yok
-    mevcut.bitisZamani = t;
+  if (tur === 'onceden') user.oncedenGunu = gunAnahtari(t);
+
+  // Kapıdan girmiş (masasız) kullanıcı anlık rezervasyon yaparsa aynı oturum sürer: masa QR'ı yeter.
+  if (masasizGiris && tur === 'anlik') {
+    Object.assign(mevcut, {
+      tableId: tableIds[0], grupMasalari: tableIds.slice(1), tur, rezervasyonZamani: t, baslangic: bas,
+      sureSaat: sure, oturumBitis: bas + sure * SAAT, sonGecerlilik: t + MASA_QR_SURE_DK * DK,
+    });
+    return mevcut;
   }
-  const s = yeniOturum({
-    userId: user.id,
-    tableId: tableIds[0],
-    grupMasalari: tableIds.slice(1),
-    durum: 'rezerve',
-    rezervasyonZamani: t,
-    sonGecerlilik: t + sv.onceden * DK,
+  if (masasizGiris) { mevcut.durum = 'bitti'; mevcut.bitisZamani = t; }
+  return yeniOturum({
+    userId: user.id, tableId: tableIds[0], grupMasalari: tableIds.slice(1), durum: 'rezerve', tur,
+    rezervasyonZamani: t, baslangic: bas, sureSaat: sure, oturumBitis: bas + sure * SAAT,
+    sonGecerlilik: bas + YANMA_DK * DK,
   });
-  return s;
 }
 
 export function rezervasyonIptal(user, id) {
@@ -404,41 +342,29 @@ export function rezervasyonIptal(user, id) {
   s.bitisZamani = now();
 }
 
-export function konumDogrula(lat, lng) {
-  if (process.env.SIMULATE_LOCATION === '1') return true;
-  const la = Number(lat);
-  const ln = Number(lng);
-  if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(ln)) return false;
-  return haversineM({ lat: la, lng: ln }, KUTUPHANE_KONUM) <= KONUM_YARICAP_M;
-}
-
-// → { session, yeni: boolean } ; öneriler server.js'te eklenir
-export function kapiGiris(user, { lat, lng } = {}) {
+// ---------------------------------------------------------------- Kapı / masa / çıkış
+// → { islem, session }
+export function kapiOkut(user) {
   const t = now();
-  if (!konumDogrula(lat, lng)) throw hata(403, 'Konum doğrulanamadı: kapı QR\'ını kütüphanenin içinden okutmalısın.');
-  yasakKontrol(user);
   const s = aktifOturum(user.id);
-  if (s) {
-    if (s.durum === 'rezerve') {
-      s.durum = 'iceride';
-      s.sonGecerlilik = t + MASA_QR_SURE_DK * DK;
-    }
-    return s; // iceride/oturuyor/molada/cikti: değişiklik yok
+  if (!s) {
+    konumKontrol();
+    const yeni = yeniOturum({
+      userId: user.id, tableId: null, durum: 'iceride', tur: 'rezervasyonsuz', sureSaat: VARSAYILAN_SURE_SAAT,
+      rezervasyonZamani: t, baslangic: t, kapiZamani: t, sonGecerlilik: t + MASA_QR_SURE_DK * DK,
+    });
+    return { islem: 'giris', session: yeni };
   }
-  return yeniOturum({ userId: user.id, tableId: null, durum: 'iceride', sonGecerlilik: t + MASA_QR_SURE_DK * DK });
-}
-
-function dondur(s, t) {
-  s.durum = 'oturuyor';
-  s.molaTuru = null;
-  s.molaBitis = null;
-  s.sonGecerlilik = null;
-  s.halaRef = t;
-  s.halaBuradaSoruldu = null;
-  s.supheli = false;
-  s.hatirlatma = false;
-  s.asimCezaSayisi = 0;
-  s.molaTolerans = null;
+  if (s.durum === 'rezerve') {
+    konumKontrol();
+    s.durum = 'iceride';
+    s.kapiZamani = t;
+    s.sonGecerlilik = t + MASA_QR_SURE_DK * DK;
+    return { islem: 'giris', session: s };
+  }
+  if (s.durum === 'molada') return { islem: 'donus', session: s };
+  if (s.durum === 'oturuyor') return { islem: 'cikis_menu', session: s };
+  return { islem: 'giris', session: s }; // iceride
 }
 
 export function masaOkut(user, tableId) {
@@ -446,19 +372,23 @@ export function masaOkut(user, tableId) {
   if (!tableId || typeof tableId !== 'string') throw hata(400, 'tableId gerekli.');
   if (!masa(tableId)) throw hata(404, `${tableId} adlı masa bulunamadı.`);
   const s = aktifOturum(user.id);
-  // Moladan / çıkıştan dönüş de masa QR'ıdır: aynı akışa yönlendir.
-  if (s && (s.durum === 'molada' || s.durum === 'cikti')) return donus(user, tableId);
-  if (!s || s.durum === 'rezerve') throw hata(409, 'Önce kapı QR\'ını okut.');
+  if (!s || s.durum === 'rezerve') throw hata(409, "Önce kapı QR'ını okut.");
+  if (s.durum === 'molada') {
+    if (!masalari(s).includes(tableId)) throw hata(409, `Bu senin masan değil; masan ${s.tableId}.`);
+    s.durum = 'oturuyor';
+    s.molaTuru = null;
+    s.molaBitis = null;
+    s.hatirlatma = false;
+    return s;
+  }
   if (s.durum === 'oturuyor') {
     if (masalari(s).includes(tableId)) return s;
     throw hata(409, `Zaten ${s.tableId} masasında oturuyorsun.`);
   }
   // iceride
-  yasakKontrol(user);
   if (s.tableId) {
     if (!masalari(s).includes(tableId)) throw hata(409, `Senin rezervasyonun ${s.tableId} masasında; ${tableId} değil.`);
-    if (tableId !== s.tableId && s.grupMasalari.includes(tableId)) {
-      // grup sahibi grubun başka masasına oturabilir: ana masa olarak takas et
+    if (tableId !== s.tableId) {
       s.grupMasalari = [s.tableId, ...s.grupMasalari.filter((x) => x !== tableId)];
       s.tableId = tableId;
     }
@@ -466,13 +396,12 @@ export function masaOkut(user, tableId) {
     const tb = masalariHesapla(t).find((x) => x.id === tableId);
     if (tb.durum !== 'bos') throw hata(409, `${tableId} masası boş değil.`);
     s.tableId = tableId;
+    s.sureSaat = VARSAYILAN_SURE_SAAT;
+    s.oturumBitis = t + VARSAYILAN_SURE_SAAT * SAAT;
   }
   s.durum = 'oturuyor';
   s.oturmaBaslangic = t;
-  s.oturumBitis = t + seviyeBilgi(user).maksOturumSaat * SAAT;
   s.sonGecerlilik = null;
-  s.halaRef = t;
-  s.halaBuradaSoruldu = null;
   return s;
 }
 
@@ -482,115 +411,135 @@ export function cikisOkut(user, tur) {
   const s = aktifOturum(user.id);
   if (!s || s.durum !== 'oturuyor') throw hata(409, 'Çıkış için önce masanda oturuyor olmalısın.');
   if (tur === 'cikis') {
-    s.durum = 'cikti';
-    s.sonGecerlilik = t + CIKIS_DONUS_DK * DK;
+    bitir(s, t, { sorunsuzPuan: true });
+    bildirimEkle({ userId: s.userId, tur: 'oturum_bitti', tableId: s.tableId, zaman: t, mesaj: `Oturumun tamamlandı, ${s.tableId} masası boşaltıldı.` });
     return s;
   }
-  const m = MOLA[tur];
-  const son = user.molaGecmisi.filter((x) => x.tur === tur && x.zaman > t - m.aralik * DK).sort((a, b) => b.zaman - a.zaman)[0];
-  if (son) {
-    throw hata(409, `${m.ad} molası ${m.aralikAd} 1 kez alınabilir. Bir sonraki ${m.ad.toLocaleLowerCase('tr')} molası en erken ${saat(son.zaman + m.aralik * DK)}.`);
+  if (tur === 'yemek') {
+    if (s.yemekMolasiKullanildi) throw hata(409, 'Yemek molası oturumda 1 kez alınabilir.');
+    s.yemekMolasiKullanildi = true;
+    s.molaBitis = t + YEMEK_MOLA_DK * DK;
+  } else {
+    if (s.sonrakiIhtiyacMolasi != null && t < s.sonrakiIhtiyacMolasi) {
+      throw hata(409, `Sonraki ihtiyaç molası hakkı: ${saat(s.sonrakiIhtiyacMolasi)}`);
+    }
+    s.sonrakiIhtiyacMolasi = t + IHTIYAC_ARALIK_DK * DK;
+    s.molaBitis = t + IHTIYAC_MOLA_DK * DK;
   }
-  user.molaGecmisi.push({ tur, zaman: t });
   s.durum = 'molada';
   s.molaTuru = tur;
-  s.molaBitis = t + m.sure * DK;
-  s.sonGecerlilik = null;
   s.hatirlatma = false;
-  s.asimCezaSayisi = 0;
-  s.molaTolerans = null;
+  s.molaUzatildi = false;
   return s;
 }
 
 export function donus(user, tableId) {
-  const t = now();
-  if (!tableId || typeof tableId !== 'string') throw hata(400, 'tableId gerekli.');
   const s = aktifOturum(user.id);
-  if (!s || (s.durum !== 'molada' && s.durum !== 'cikti')) throw hata(409, 'Dönüş için molada ya da çıkış yapmış olmalısın.');
-  if (!masalari(s).includes(tableId)) throw hata(409, `Bu senin masan değil; masan ${s.tableId}.`);
-  dondur(s, t);
-  return s;
+  if (!s || s.durum !== 'molada') throw hata(409, 'Dönüş için molada olmalısın.');
+  return masaOkut(user, tableId);
 }
 
 export function uzat(user, tur) {
   const t = now();
+  if (tur !== 'mola') throw hata(400, 'tur "mola" olmalı.');
   const s = aktifOturum(user.id);
-  if (tur === 'mola') {
-    if (!s || s.durum !== 'molada') throw hata(409, 'Uzatılacak bir molan yok.');
-    if (t > s.molaBitis) puanDegistir(user, PUAN.UZATMA_ASIM_SONRASI, t, s);
-    s.molaBitis += MOLA_UZATMA_DK * DK;
-    s.asimCezaSayisi = 0;
-    s.uzatildi = true;
-  } else if (tur === 'oturum') {
-    if (!s || s.durum !== 'oturuyor') throw hata(409, 'Uzatılacak aktif bir oturumun yok.');
-    if (t > s.oturumBitis) puanDegistir(user, PUAN.UZATMA_ASIM_SONRASI, t, s);
-    s.oturumBitis += OTURUM_UZATMA_DK * DK;
-    s.oturumBitisBildirildi = false;
-    s.uzatildi = true;
-  } else {
-    throw hata(400, 'tur "mola" veya "oturum" olmalı.');
-  }
+  if (!s || s.durum !== 'molada') throw hata(409, 'Uzatılacak bir molan yok.');
+  if (s.molaUzatildi) throw hata(409, 'Her molada yalnızca 1 kez uzatabilirsin.');
+  s.molaBitis += MOLA_UZATMA_DK * DK;
+  s.molaUzatildi = true;
+  s.uzatildi = true;
+  s.hatirlatma = false;
+  puanDegistir(user, PUAN.molaUzatma, 'Mola uzatma', { t, session: s, yasak: false });
   return s;
 }
 
 export function halaBurada(user) {
   const s = aktifOturum(user.id);
   if (!s || s.durum !== 'oturuyor') throw hata(409, 'Masada oturan aktif bir oturumun yok.');
-  s.halaBuradaSoruldu = null;
-  s.supheli = false;
-  s.halaRef = now();
   return s;
 }
 
-// Doğrulama (analizden önce): → { hedefOturum, hedefMasa }
-export function sikayetOnKontrol(user, tableId, metin) {
+// ---------------------------------------------------------------- Şikâyet
+export function sikayetOnKontrol(user, tableId, kategori) {
   if (!tableId || typeof tableId !== 'string') throw hata(400, 'tableId gerekli.');
-  if (typeof metin !== 'string' || !metin.trim()) throw hata(400, 'Şikâyet metni boş olamaz.');
+  if (!Object.hasOwn(KATEGORILER, kategori)) throw hata(400, 'kategori "gurultu", "telefon", "yemek", "masa_isgali" veya "diger" olmalı.');
   const hedefMasa = masa(tableId);
   if (!hedefMasa) throw hata(404, `${tableId} adlı masa bulunamadı.`);
-  yasakKontrol(user);
   const benim = aktifOturum(user.id);
-  if (!benim || benim.durum !== 'oturuyor') throw hata(403, 'Sadece masasında oturanlar şikâyet edebilir.');
+  if (!benim || benim.durum !== 'oturuyor') throw hata(409, 'Şikâyet için masanda oturuyor olmalısın.');
   if (masalari(benim).includes(tableId)) throw hata(400, 'Kendi masanı şikâyet edemezsin.');
   const hedefOturum = masadakiOturum(tableId);
-  if (!hedefOturum || hedefOturum.durum !== 'oturuyor') throw hata(409, `${tableId} masasında şu an oturan kimse yok.`);
-  const d = Math.min(...masalari(benim).map((id) => mesafe(masa(id), hedefMasa)));
-  if (d > SIKAYET_MESAFE) throw hata(403, 'Sadece yakınındaki (en fazla 2 masa ötedeki) masaları şikâyet edebilirsin.');
+  if (!hedefOturum || (hedefOturum.durum !== 'oturuyor' && hedefOturum.durum !== 'molada')) {
+    throw hata(409, `${tableId} masasında şu an oturan kimse yok.`);
+  }
   return { hedefOturum, hedefMasa };
 }
 
-export function sikayetKaydet(user, { hedefOturum, hedefMasa }, metin, analiz) {
+function grupDTO(g) {
+  return {
+    id: g.id,
+    tableId: g.tableId,
+    kategoriler: [...new Set(g.kayitlar.map((k) => KATEGORILER[k.kategori]))],
+    toplamAgirlik: Math.round(g.toplamAgirlik * 100) / 100,
+    sayi: g.kayitlar.length,
+    ozet: g.ozet,
+    zaman: iso(g.zaman),
+    durum: g.durum,
+    kullaniciAd: kullanici(g.hedefUserId)?.ad ?? null,
+  };
+}
+export const sikayetGruplari = () => [...db.sikayetGruplari].reverse().map(grupDTO);
+
+export function varsayilanAnaliz(kategori, metin) {
+  return {
+    kategori: ANALIZ_KATEGORI[kategori] || 'diger',
+    ciddiyet: 1,
+    ozet: metin ? String(metin).trim().slice(0, 80) : KATEGORILER[kategori],
+  };
+}
+
+export function sikayetKaydet(user, { hedefOturum, hedefMasa }, kategori, analiz) {
   const t = now();
-  db.complaints.push({
-    id: `c${++db.sayac.c}`,
-    sikayetciId: user.id,
-    tableId: hedefMasa.id,
-    hedefUserId: hedefOturum.userId,
-    metin,
-    analiz,
-    zaman: t,
-    asilsiz: false,
-  });
-  const pencereBas = t - SIKAYET_PENCERE_DK * DK;
-  const sikayetciler = new Set(
-    db.complaints
-      .filter((c) => c.tableId === hedefMasa.id && c.hedefUserId === hedefOturum.userId && !c.asilsiz && c.zaman >= pencereBas)
-      .map((c) => c.sikayetciId),
-  );
-  const p = (db.sikayetPencere[hedefMasa.id] ||= { uyari: null, kontrol: null });
-  const pencereDolu = (z) => z != null && z >= pencereBas;
-  if (sikayetciler.size >= SIKAYET_UYARI_ESIK && !pencereDolu(p.uyari)) {
-    p.uyari = t;
-    puanDegistir(kullanici(hedefOturum.userId), PUAN.GURULTU_UYARI, t, hedefOturum);
-    bildirimEkle({
-      userId: hedefOturum.userId, tur: 'gurultu_uyari', tableId: hedefMasa.id, zaman: t,
-      mesaj: `Yakındaki masalardan ${hedefMasa.id} masan için rahatsızlık bildirimi geldi (${analiz.ozet}). Lütfen çevrendekileri rahatsız etme (${PUAN.GURULTU_UYARI} puan).`,
-    });
+  let g = db.sikayetGruplari.find((x) => x.tableId === hedefMasa.id && x.durum === 'bekliyor' && x.zaman >= t - SIKAYET_PENCERE_DK * DK);
+  if (g && g.kayitlar.some((k) => k.userId === user.id)) throw hata(409, 'Bu masayı zaten şikâyet ettin.');
+  if (!g) {
+    g = { id: yeniId('g'), tableId: hedefMasa.id, hedefUserId: hedefOturum.userId, kayitlar: [], toplamAgirlik: 0, ozet: '', zaman: t, durum: 'bekliyor', uyari: false, kontrol: false };
+    db.sikayetGruplari.push(g);
   }
-  if (sikayetciler.size >= SIKAYET_KONTROL_ESIK && !pencereDolu(p.kontrol)) {
-    p.kontrol = t;
-    bildirimEkle({ rol: 'gorevli', tur: 'kontrol', tableId: hedefMasa.id, sessionId: hedefOturum.id, zaman: t, mesaj: `${hedefMasa.id} masasına kontrole git: ${analiz.ozet}` });
+  g.kayitlar.push({ userId: user.id, kategori, agirlik: user.guvenSkoru / 100 });
+  g.toplamAgirlik += user.guvenSkoru / 100;
+  g.ozet = analiz.ozet || g.ozet;
+  const adlar = [...new Set(g.kayitlar.map((k) => KATEGORILER[k.kategori]))].join(', ');
+  if (g.toplamAgirlik >= SIKAYET_UYARI_ESIK && !g.uyari) {
+    g.uyari = true;
+    bildirimEkle({ userId: g.hedefUserId, tur: 'sikayet_uyari', tableId: g.tableId, zaman: t,
+      mesaj: `Masandan ${adlar} şikâyeti geldi. Lütfen çevreni rahatsız etme.` });
   }
+  if (g.toplamAgirlik >= SIKAYET_KONTROL_ESIK && !g.kontrol) {
+    g.kontrol = true;
+    bildirimEkle({ rol: 'gorevli', tur: 'kontrole_git', tableId: g.tableId, groupId: g.id, zaman: t,
+      mesaj: `${g.tableId} kontrole git: ${adlar} (${g.kayitlar.length} kişi) — ${g.ozet}` });
+  }
+  return grupDTO(g);
+}
+
+export function sikayetKarar(id, karar) {
+  const t = now();
+  if (karar !== 'dogrula' && karar !== 'sorun_yok') throw hata(400, 'karar "dogrula" veya "sorun_yok" olmalı.');
+  const g = db.sikayetGruplari.find((x) => x.id === id);
+  if (!g) throw hata(404, 'Şikâyet bulunamadı.');
+  if (g.durum !== 'bekliyor') throw hata(409, 'Bu şikâyet zaten karara bağlandı.');
+  const hedef = kullanici(g.hedefUserId);
+  if (karar === 'dogrula') {
+    g.durum = 'dogrulandi';
+    puanDegistir(hedef, PUAN.sikayetDogrulandi, 'Doğrulanmış şikâyet', { t, session: aktifOturum(hedef.id) });
+    bildirimEkle({ userId: hedef.id, tur: 'sikayet_dogrulandi', tableId: g.tableId, zaman: t,
+      mesaj: `${g.tableId} masan hakkındaki şikâyet görevli tarafından doğrulandı (${PUAN.sikayetDogrulandi} puan).` });
+  } else {
+    g.durum = 'sorun_yok';
+    bildirimEkle({ userId: hedef.id, tur: 'sikayet_kapandi', tableId: g.tableId, zaman: t, mesaj: 'Hakkındaki şikâyet incelendi, sorun bulunmadı.' });
+  }
+  for (const n of db.notifications) if (n.groupId === g.id) { n.cozuldu = true; n.okundu = true; }
 }
 
 export function gorevliCoz(id, aksiyon) {
@@ -601,26 +550,12 @@ export function gorevliCoz(id, aksiyon) {
   const n = db.notifications.find((x) => x.id === id && x.rol === 'gorevli');
   if (!n) throw hata(404, 'Görevli bildirimi bulunamadı.');
   if (n.cozuldu) throw hata(409, 'Bu bildirim zaten çözüldü.');
-  if (aksiyon === 'masa_bosalt') {
-    if (!n.tableId) throw hata(400, 'Bu bildirim bir masaya bağlı değil.');
+  if (aksiyon === 'masa_bosalt' && n.tableId) {
     const s = masadakiOturum(n.tableId);
-    // Sadece bildirimin ait olduğu oturum hâlâ o masadaysa boşalt (sonradan oturan masum kişiyi cezalandırma)
     if (s && (!n.sessionId || n.sessionId === s.id)) {
-      puanDegistir(kullanici(s.userId), PUAN.GOREVLI_MUDAHALE, t, s);
-      bitir(s, t, { otomatik: true });
-      bildirimEkle({ userId: s.userId, tur: 'bilgi', tableId: n.tableId, zaman: t, mesaj: `Görevli ${n.tableId} masanı boşalttı (${PUAN.GOREVLI_MUDAHALE} puan).` });
-    }
-  } else if (aksiyon === 'asilsiz') {
-    if (!n.tableId) throw hata(400, 'Bu bildirim bir masaya bağlı değil.');
-    const bas = Math.min(n.zaman, t) - SIKAYET_PENCERE_DK * DK;
-    const ilgili = db.complaints.filter((c) => c.tableId === n.tableId && !c.asilsiz && c.zaman >= bas);
-    const cezali = new Set();
-    for (const c of ilgili) {
-      c.asilsiz = true;
-      if (cezali.has(c.sikayetciId)) continue;
-      cezali.add(c.sikayetciId);
-      puanDegistir(kullanici(c.sikayetciId), PUAN.ASILSIZ_SIKAYET, t, aktifOturum(c.sikayetciId));
-      bildirimEkle({ userId: c.sikayetciId, tur: 'bilgi', tableId: n.tableId, zaman: t, mesaj: `Görevli ${n.tableId} masası için yaptığın şikâyeti asılsız buldu (${PUAN.ASILSIZ_SIKAYET} puan).` });
+      kurtar(s, t);
+      db.stats.otomatikBosaltma += 1;
+      bitir(s, t);
     }
   }
   n.cozuldu = true;

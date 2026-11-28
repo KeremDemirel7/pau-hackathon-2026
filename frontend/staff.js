@@ -1,8 +1,6 @@
-// YerVar — görevli paneli (staff.html)
-import { api as apiKimlikli, toast, hataGoster, h, saatAyarla, simdi, yoklama, goreliZaman, saatYaz, skorRozeti } from './api.js';
-import {
-  krokiCiz, lejantCiz, klasikSatiri, segmentBagla, gorunumAl, gorunumYaz, masaEtiketi, masaSinifi, ozellikMetni,
-} from './kroki.js';
+// YerVar — görevli paneli (staff.html) · A Blok
+import { api as apiKimlikli, toast, hataGoster, h, saatAyarla, simdi, yoklama, goreliZaman, saatYaz } from './api.js';
+import { krokiCiz, lejantCiz, segmentBagla } from './kroki.js';
 
 // Görevli paneli öğrenci kimliği göndermez
 const api = (m, p, b) => apiKimlikli(m, p, b, { kimliksiz: true });
@@ -10,19 +8,30 @@ const $ = (s) => document.querySelector(s);
 const yaz = (el, html) => { if (el._sonHtml !== html) { el.innerHTML = html; el._sonHtml = html; } };
 
 const D = {
-  tables: [], doluluk: null, bildirimler: [], users: [], stats: null,
-  gorunum: gorunumAl(), kat: 1, secili: null, filtre: 'tumu', sonHata: '',
+  tables: [], doluluk: null, bildirimler: [], users: [], stats: null, sikayetler: [], konum: null,
+  secili: null, filtre: 'tumu', sonHata: '', gorulenKontrol: null, vurgu: null,
 };
+const DURUM_AD = { bos: 'Boş', rezerve: 'Rezerve', dolu: 'Dolu', molada: 'Molada' };
+const KATEGORI_AD = { gurultu: 'Gürültü', telefon: 'Telefon', yemek: 'Yemek', masa_isgali: 'Masa işgali', diger: 'Diğer' };
+const YON_AD = { dogu: 'doğu', bati: 'batı', kuzey: 'kuzey', guney: 'güney' };
+const KONUM_AD = { salonda: 'Salonda', evde: 'Evde', kapali: 'Kapalı' };
+const ozellikler = (t) => [
+  t.priz ? 'Prizli' : 'Prizsiz',
+  t.camKenari ? `Cam kenarı${t.pencereYonu ? ` (${YON_AD[t.pencereYonu] || t.pencereYonu})` : ''}` : 'Cam kenarı değil',
+  t.bolge === 'sessiz' ? 'Sessiz bölge' : 'Normal bölge',
+].join(' · ');
 
 // ---------- Simülasyon saati (sunucu saatinden, saniyelik ilerler) ----------
 const saatCiz = () => {
   $('#sim-saat').textContent = new Date(simdi()).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const ms = $('#menu-saat');
+  if (ms) ms.textContent = new Date(simdi()).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 };
 setInterval(saatCiz, 1000);
 
 // ---------- Sayma animasyonu ----------
 const azHareket = matchMedia('(prefers-reduced-motion: reduce)');
-const fmt1 = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmt1 = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmt0 = (n) => Math.round(n).toLocaleString('tr-TR');
 const animasyonlar = new Map();
 function say(el, hedef, bicim) {
@@ -42,15 +51,15 @@ function say(el, hedef, bicim) {
 }
 
 // ---------- Bildirim önceliği ----------
-// kırmızı = görevli gitmeli, turuncu = uyarı, gri = bilgi
-const KIRMIZI = new Set(['kontrol', 'supheli']);
-const TURUNCU = new Set(['masa_bosaldi', 'mola_asim', 'gurultu_uyari', 'yandi', 'otomatik_cikis']);
-const ONCELIK = { kirmizi: 'Görevli gitmeli', turuncu: 'Uyarı', gri: 'Bilgi' };
+// kırmızı = kontrole git, turuncu = eşya olabilir, gri = bilgi (bilinmeyen türler dahil)
+const KIRMIZI = new Set(['kontrole_git']);
+const TURUNCU = new Set(['esya_olabilir']);
+const ONCELIK = { kirmizi: 'Kontrole git', turuncu: 'Uyarı', gri: 'Bilgi' };
 const oncelik = (b) => (KIRMIZI.has(b.tur) ? 'kirmizi' : TURUNCU.has(b.tur) ? 'turuncu' : 'gri');
 const aksiyonGerekli = (b) => !b.cozuldu && oncelik(b) !== 'gri';
 const zamanMs = (b) => Date.parse(b.zaman) || 0;
 // Çözülmemişler en yeni üstte; çözülenler soluk ve en altta
-const sirala = (liste) => [...liste].sort((a, b) => (a.cozuldu - b.cozuldu) || (zamanMs(b) - zamanMs(a)));
+const sirala = (liste) => [...liste].sort((a, b) => (Boolean(a.cozuldu) - Boolean(b.cozuldu)) || (zamanMs(b) - zamanMs(a)));
 
 // ---------- Yoklama ----------
 async function yenile() {
@@ -60,8 +69,10 @@ async function yenile() {
     api('GET', '/api/tables'),
     api('GET', '/api/notifications?rol=gorevli'),
     api('GET', '/api/users'),
+    api('GET', '/api/staff/complaints'),
+    api('GET', '/api/admin/location'),
   ]);
-  const [saglik, stats, tablolar, bildirim, kullanicilar] = sonuclar;
+  const [saglik, stats, tablolar, bildirim, kullanicilar, sikayet, konum] = sonuclar;
   const hata = sonuclar.find((r) => r.status === 'rejected');
   if (hata && hata.reason?.message !== D.sonHata) hataGoster(hata.reason);
   D.sonHata = hata ? hata.reason?.message : '';
@@ -74,14 +85,33 @@ async function yenile() {
   }
   if (bildirim.status === 'fulfilled') D.bildirimler = Array.isArray(bildirim.value) ? bildirim.value : [];
   if (kullanicilar.status === 'fulfilled') D.users = Array.isArray(kullanicilar.value) ? kullanicilar.value : [];
+  if (sikayet.status === 'fulfilled') D.sikayetler = Array.isArray(sikayet.value) ? sikayet.value : [];
+  if (konum.status === 'fulfilled') D.konum = konum.value?.mod || null;
+  yeniKontrolBak();
   hepsiniCiz();
+}
+
+// Yeni "kontrole_git" geldiğinde kısa uyarı (ilk yüklemede toast yok)
+function yeniKontrolBak() {
+  const kontroller = D.bildirimler.filter((b) => b.tur === 'kontrole_git');
+  if (D.gorulenKontrol) {
+    const yeni = kontroller.filter((b) => !D.gorulenKontrol.has(b.id));
+    if (yeni.length) {
+      toast(`Kontrole git: ${yeni[0].tableId || ''}`.trim(), 'hata');
+      D.vurgu = new Set(yeni.map((b) => b.id));
+      setTimeout(() => { D.vurgu = null; akisCiz(); }, 4000);
+    }
+  }
+  D.gorulenKontrol = new Set(kontroller.map((b) => b.id));
 }
 
 function hepsiniCiz() {
   ozetCiz();
   haritaCiz();
   detayCiz();
+  sikayetCiz();
   akisCiz();
+  demoCiz();
 }
 
 // ---------- Değer kartı + özet satırı ----------
@@ -91,26 +121,21 @@ function ozetCiz() {
   say($('#o-yanan'), Number(s.yananRezervasyon) || 0, fmt0);
   say($('#o-otomatik'), Number(s.otomatikBosaltma) || 0, fmt0);
 
-  // Sayımlar haritadaki YerVar renkleriyle aynı mantık (eşyalı boş masalar "şüpheli" sayılır)
-  const say_ = (sinif) => D.tables.filter((t) => masaSinifi(t, { mod: 'gorevli', gorunum: 'yervar' }) === sinif).length;
+  const sayDurum = (durum) => D.tables.filter((t) => t.durum === durum).length;
   const d = D.doluluk;
   const toplam = d?.toplam || D.tables.length;
-  const bos = d?.bos ?? D.tables.filter((t) => t.durum === 'bos').length;
+  const bos = d?.bos ?? sayDurum('bos');
   $('#o-dolu').textContent = toplam ? `%${Math.round(((toplam - bos) / toplam) * 100)}` : '%–';
   $('#o-bos').textContent = bos;
-  $('#o-molada').textContent = say_('molada');
-  $('#o-supheli').textContent = say_('supheli');
+  $('#o-molada').textContent = sayDurum('molada');
+  $('#o-rezerve').textContent = sayDurum('rezerve');
 }
 
 // ---------- Harita ----------
-const katGuncelle = segmentBagla($('#kat-secici'), D.kat, (v) => { D.kat = Number(v); haritaCiz(); });
-segmentBagla($('#gorunum-secici'), D.gorunum, (v) => { D.gorunum = v; gorunumYaz(v); haritaCiz(); });
-
 function haritaCiz() {
-  $('#klasik-satir').innerHTML = klasikSatiri(D.tables);
-  lejantCiz($('#lejant'), { mod: 'gorevli', gorunum: D.gorunum });
+  lejantCiz($('#lejant'), { mod: 'gorevli' });
   krokiCiz($('#kroki'), {
-    tables: D.tables, kat: D.kat, mod: 'gorevli', gorunum: D.gorunum,
+    tables: D.tables, mod: 'gorevli',
     seciliIds: D.secili ? [D.secili] : [],
     tiklanabilir: () => true,
     onMasa: (t) => masaSec(t.id),
@@ -121,28 +146,11 @@ function masaSec(id) {
   const t = D.tables.find((x) => x.id === id);
   if (!t) return;
   D.secili = id;
-  if (t.kat !== D.kat) { D.kat = t.kat; katGuncelle(t.kat); }
   haritaCiz();
   detayCiz();
 }
 
 // ---------- Masa detay paneli ----------
-const OTURUM_DURUM = {
-  rezerve: 'Rezervasyon yapıldı, kapı QR\'ı bekleniyor',
-  iceride: 'İçeride, masa QR\'ı bekleniyor',
-  oturuyor: 'Masada oturuyor',
-  molada: 'Molada',
-  cikti: 'Molasız çıktı, dönüşü bekleniyor',
-};
-const MOLA_AD = { yemek: 'yemek molası', ihtiyac: 'ihtiyaç molası' };
-
-const masaKullanicisi = (id) => D.users.find((u) => u.aktifOturum
-  && (u.aktifOturum.tableId === id || (u.aktifOturum.grupMasalari || []).includes(id)));
-const masaBildirimleri = (id) => sirala(D.bildirimler.filter((b) => b.tableId === id));
-// Bu masanın çözülmemiş en yeni bildirimi (aksiyonlar bunun id'siyle çalışır)
-const acikBildirim = (id) => D.bildirimler.filter((b) => b.tableId === id && !b.cozuldu)
-  .sort((a, b) => zamanMs(b) - zamanMs(a))[0] || null;
-
 function detayCiz() {
   const kutu = $('#detay');
   const t = D.tables.find((x) => x.id === D.secili);
@@ -151,68 +159,33 @@ function detayCiz() {
       <p class="soluk">Ayrıntı görmek için haritada ya da bildirim kartında bir masaya tıkla.</p>`);
     return;
   }
-  const yervarSinif = masaSinifi(t, { mod: 'gorevli', gorunum: 'yervar' });
-  const durum = masaEtiketi(t, { mod: 'gorevli', gorunum: 'yervar' });
-  const ust = `<h2 class="gizli-etiket" id="detay-baslik">Masa detayı: ${h(t.id)}</h2>
-    <div class="detay-ust">
-      <span class="detay-kod">${h(t.id)}</span>
-      <span class="detay-kat">${h(t.kat)}. kat</span>
-      <button type="button" class="detay-kapat" data-kapat>Kapat</button>
-    </div>
-    <p class="detay-ozellik">${h(ozellikMetni(t))}</p>`;
-
-  const olaylar = masaBildirimleri(t.id).slice(0, 5);
+  const kisi = t.kullaniciAd ? h(t.kullaniciAd) : '<span class="soluk">—</span>';
+  const olaylar = sirala(D.bildirimler.filter((b) => b.tableId === t.id)).slice(0, 4);
+  const sik = D.sikayetler.filter((g) => g.tableId === t.id && g.durum === 'bekliyor');
+  const sikHtml = sik.length
+    ? `<p class="detay-uyari">Açık şikâyet: ${sik.map((g) => `${h((g.kategoriler || []).map((k) => KATEGORI_AD[k] || k).join(', '))} (${h(fmt1(g.toplamAgirlik || 0))} / 4)`).join('; ')}</p>` : '';
   const olayHtml = `<div>
-      <p class="alt-baslik">Son olaylar</p>
+      <p class="alt-baslik">Bu masayla ilgili bildirimler</p>
       ${olaylar.length ? `<ul class="olaylar">${olaylar.map((b) => `
         <li class="${b.cozuldu ? 'cozuldu' : ''}"><time datetime="${h(b.zaman)}">${h(saatYaz(b.zaman))}</time>
           <span class="metin">${h(b.mesaj)}${b.cozuldu ? ' (çözüldü)' : ''}</span></li>`).join('')}</ul>`
-        : '<p class="detay-not">Bu masa için kayıtlı olay yok.</p>'}
+        : '<p class="detay-not">Bu masa için kayıtlı bildirim yok.</p>'}
     </div>`;
-
-  if (t.durum === 'bos' && !t.esyaliBos) {
-    yaz(kutu, `${ust}
-      <dl class="bilgi-tablo"><dt>Durum</dt><dd><i class="durum-nokta bos" aria-hidden="true"></i>Masa boş</dd></dl>
-      ${olayHtml}`);
-    return;
-  }
-
-  const u = masaKullanicisi(t.id);
-  const s = u?.aktifOturum;
-  let kisi;
-  let neZaman = '—';
-  let oturum = '';
-  if (u) {
-    kisi = `${h(u.id)} ${skorRozeti(u.guvenSkoru)}`;
-    if (s.rezervasyonZamani) neZaman = `${h(goreliZaman(s.rezervasyonZamani))} rezerve (${h(saatYaz(s.rezervasyonZamani))})`;
-    const molaEk = s.durum === 'molada' && MOLA_AD[s.molaTuru] ? ` (${MOLA_AD[s.molaTuru]}, bitiş ${h(saatYaz(s.molaBitis))})` : '';
-    oturum = `<dt>Oturum</dt><dd>${h(OTURUM_DURUM[s.durum] || s.durum)}${molaEk}</dd>`;
-    if (s.oturumBitis) oturum += `<dt>Oturum bitişi</dt><dd>${h(saatYaz(s.oturumBitis))}</dd>`;
-  } else {
-    kisi = '<span class="soluk">kayıtlı demo kullanıcısı değil</span>';
-  }
-
-  const acik = acikBildirim(t.id);
-  const bosaltBirincil = acik && acik.tur === 'supheli';
+  const acik = D.bildirimler.find((b) => b.tableId === t.id && b.tur === 'esya_olabilir' && !b.cozuldu);
   const eylem = acik
-    ? `<div class="detay-eylem">
-        <button type="button" class="btn ${bosaltBirincil ? 'ikincil' : ''}" data-id="${h(acik.id)}" data-aksiyon="kontrol_edildi">Kontrol edildi</button>
-        <button type="button" class="btn ${bosaltBirincil ? 'tehlike' : 'ikincil'}" data-id="${h(acik.id)}" data-aksiyon="masa_bosalt">Masayı boşalt</button>
-      </div>
-      <p class="detay-not">Açık bildirim: ${h(ONCELIK[oncelik(acik)])} · ${h(saatYaz(acik.zaman))}</p>`
-    : `<div class="detay-eylem">
-        <button type="button" class="btn ikincil" disabled>Kontrol edildi</button>
-        <button type="button" class="btn ikincil" disabled>Masayı boşalt</button>
-      </div>
-      <p class="detay-not">Bu masa için açık bildirim yok.</p>`;
+    ? `<div class="detay-eylem"><button type="button" class="btn" data-id="${h(acik.id)}" data-aksiyon="kontrol_edildi">Kontrol edildi</button></div>` : '';
 
-  yaz(kutu, `${ust}
+  yaz(kutu, `<h2 class="gizli-etiket" id="detay-baslik">Masa detayı: ${h(t.id)}</h2>
+    <div class="detay-ust">
+      <span class="detay-kod">${h(t.id)}</span>
+      <button type="button" class="detay-kapat" data-kapat>Kapat</button>
+    </div>
     <dl class="bilgi-tablo">
-      <dt>Durum</dt><dd><i class="durum-nokta ${h(yervarSinif)}" aria-hidden="true"></i>${h(durum)}</dd>
-      <dt>Ne zamandan beri</dt><dd>${neZaman}</dd>
+      <dt>Durum</dt><dd><i class="durum-nokta ${h(t.durum)}" aria-hidden="true"></i>${h(DURUM_AD[t.durum] || t.durum)}${t.esyaliBos ? ' (eşyalı)' : ''}</dd>
       <dt>Kullanıcı</dt><dd>${kisi}</dd>
-      ${oturum}
+      <dt>Özellikler</dt><dd>${h(ozellikler(t))}</dd>
     </dl>
+    ${sikHtml}
     ${olayHtml}
     ${eylem}`);
 }
@@ -223,18 +196,64 @@ $('#detay').addEventListener('click', (e) => {
   if (b) aksiyonCalistir(b);
 });
 
+// ---------- Şikâyet kuyruğu ----------
+function sikayetCiz() {
+  const zaman = (g) => Date.parse(g.zaman) || 0;
+  const bekleyen = D.sikayetler.filter((g) => g.durum === 'bekliyor').sort((a, b) => zaman(b) - zaman(a));
+  const biten = D.sikayetler.filter((g) => g.durum !== 'bekliyor').sort((a, b) => zaman(b) - zaman(a)).slice(0, 5);
+  $('#sikayet-sayi').textContent = bekleyen.length ? `(${bekleyen.length})` : '';
+  const kart = (g) => {
+    const ag = Number(g.toplamAgirlik) || 0;
+    const kontrol = g.durum === 'bekliyor' && ag >= 4;
+    const kat = (g.kategoriler || []).map((k) => KATEGORI_AD[k] || k).join(', ') || 'Diğer';
+    const durumEtiket = g.durum === 'dogrulandi' ? 'Doğrulandı' : g.durum === 'sorun_yok' ? 'Sorun yok' : '';
+    return `<li class="sikayet-kart${g.durum !== 'bekliyor' ? ' cozuldu' : ''}${kontrol ? ' kontrol' : ''}" data-masa-kart="${h(g.tableId)}">
+      <div class="bildirim-ust">
+        <button type="button" class="masa-cip" data-masa="${h(g.tableId)}" aria-label="${h(g.tableId)} masasını haritada göster">${h(g.tableId)}</button>
+        <strong>${h(kat)}</strong>
+        ${kontrol ? '<span class="oncelik kontrol-rozet">Kontrole git</span>' : ''}
+        ${durumEtiket ? `<span class="oncelik">${durumEtiket}</span>` : ''}
+        <span class="bildirim-zaman"><time datetime="${h(g.zaman)}">${h(saatYaz(g.zaman))}</time></span>
+      </div>
+      <p class="sikayet-meta">Ağırlık <b>${h(fmt1(ag))} / 4</b> · ${h(g.sayi ?? 0)} kişi · Masada: ${g.kullaniciAd ? h(g.kullaniciAd) : '—'}</p>
+      ${g.ozet ? `<p class="bildirim-mesaj">${h(g.ozet)}</p>` : ''}
+      ${g.durum === 'bekliyor' ? `<div class="bildirim-eylem">
+        <button type="button" class="btn tehlike" data-id="${h(g.id)}" data-karar="dogrula">Doğrula (−10)</button>
+        <button type="button" class="btn ikincil" data-id="${h(g.id)}" data-karar="sorun_yok">Sorun yok</button></div>` : ''}
+    </li>`;
+  };
+  const liste = [...bekleyen, ...biten];
+  yaz($('#sikayetler'), liste.length ? liste.map(kart).join('') : '<li class="bos-durum soluk">Bekleyen şikâyet yok.</li>');
+}
+
+$('#sikayetler').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-karar]');
+  if (b) {
+    const grup = b.parentElement.querySelectorAll('button');
+    for (const x of grup) x.disabled = true;
+    try {
+      await api('POST', `/api/staff/complaints/${encodeURIComponent(b.dataset.id)}/resolve`, { karar: b.dataset.karar });
+      toast(b.dataset.karar === 'dogrula' ? 'Şikâyet doğrulandı, masadakine −10 puan.' : 'Şikâyet kapatıldı: sorun yok.', 'basari');
+      await yenile();
+    } catch (err) {
+      hataGoster(err);
+      for (const x of grup) if (x.isConnected) x.disabled = false;
+    }
+    return;
+  }
+  const m = e.target.closest('[data-masa]') || e.target.closest('[data-masa-kart]');
+  if (m) masaSec(m.dataset.masa || m.dataset.masaKart);
+});
+
 // ---------- Bildirim akışı ----------
 segmentBagla($('#akis-filtre'), D.filtre, (v) => { D.filtre = v; akisCiz(); });
 
 function kartEylemleri(b) {
-  const btn = (aksiyon, ad, sinif) => `<button type="button" class="btn ${sinif}" data-id="${h(b.id)}" data-aksiyon="${aksiyon}">${ad}</button>`;
-  if (b.tur === 'kontrol') {
-    return btn('kontrol_edildi', 'Kontrol edildi', '') + btn('masa_bosalt', 'Masayı boşalt', 'ikincil') + btn('asilsiz', 'Asılsız', 'ikincil');
+  if (b.tur === 'esya_olabilir') {
+    return `<button type="button" class="btn" data-id="${h(b.id)}" data-aksiyon="kontrol_edildi">Kontrol edildi</button>`;
   }
-  if (b.tur === 'supheli') {
-    return btn('masa_bosalt', 'Masayı boşalt', 'tehlike') + btn('kontrol_edildi', 'Kontrol edildi', 'ikincil');
-  }
-  return btn('kontrol_edildi', 'Tamam', 'ikincil');
+  if (b.tur === 'kontrole_git') return '<span class="detay-not">Şikâyet kuyruğundan Doğrula / Sorun yok seç.</span>';
+  return '';
 }
 
 function akisCiz() {
@@ -252,37 +271,33 @@ function akisCiz() {
     const masa = b.tableId
       ? `<button type="button" class="masa-cip" data-masa="${h(b.tableId)}" aria-label="${h(b.tableId)} masasını haritada göster">${h(b.tableId)}</button>`
       : '';
-    return `<li class="bildirim p-${p}${b.cozuldu ? ' cozuldu' : ''}">
+    const eylem = b.cozuldu ? '' : kartEylemleri(b);
+    return `<li class="bildirim p-${p}${b.cozuldu ? ' cozuldu' : ''}${D.vurgu?.has(b.id) ? ' vurgu' : ''}"${b.tableId ? ` data-masa-kart="${h(b.tableId)}"` : ''}>
       <div class="bildirim-ust">
         <span class="oncelik">${b.cozuldu ? 'Çözüldü' : ONCELIK[p]}</span>
         ${masa}
         <span class="bildirim-zaman"><time datetime="${h(b.zaman)}">${h(saatYaz(b.zaman))}</time> · ${h(goreliZaman(b.zaman))}</span>
       </div>
       <p class="bildirim-mesaj">${h(b.mesaj)}</p>
-      ${b.cozuldu ? '' : `<div class="bildirim-eylem">${kartEylemleri(b)}</div>`}
+      ${eylem ? `<div class="bildirim-eylem">${eylem}</div>` : ''}
     </li>`;
   }).join(''));
 }
 
 $('#bildirimler').addEventListener('click', (e) => {
-  const m = e.target.closest('[data-masa]');
-  if (m) { masaSec(m.dataset.masa); return; }
   const b = e.target.closest('[data-aksiyon]');
-  if (b) aksiyonCalistir(b);
+  if (b) { aksiyonCalistir(b); return; }
+  const m = e.target.closest('[data-masa]') || e.target.closest('[data-masa-kart]');
+  if (m) masaSec(m.dataset.masa || m.dataset.masaKart);
 });
 
 // ---------- Bildirim çözme (kart ve detay paneli ortak) ----------
-const AKSIYON_MESAJ = {
-  kontrol_edildi: 'Kontrol edildi olarak işaretlendi.',
-  masa_bosalt: 'Masa boşaltıldı.',
-  asilsiz: 'Şikâyet asılsız olarak işaretlendi.',
-};
 async function aksiyonCalistir(b) {
   const grup = b.parentElement.querySelectorAll('button');
   for (const x of grup) x.disabled = true;
   try {
     await api('POST', `/api/staff/notifications/${encodeURIComponent(b.dataset.id)}/resolve`, { aksiyon: b.dataset.aksiyon });
-    toast(b.textContent.trim() === 'Tamam' ? 'Bildirim kapatıldı.' : AKSIYON_MESAJ[b.dataset.aksiyon], 'basari');
+    toast('Kontrol edildi olarak işaretlendi.', 'basari');
     await yenile();
   } catch (err) {
     hataGoster(err);
@@ -300,9 +315,46 @@ if (!('command' in HTMLButtonElement.prototype) && 'popoverTargetElement' in HTM
 menu.addEventListener('toggle', (e) => {
   const acik = e.newState === 'open';
   tetik.setAttribute('aria-expanded', String(acik));
-  if (!acik) sifirlaNormal();
+  if (!acik) sifirlaNormal(); else demoCiz();
 });
 const menuKapat = () => { try { menu.hidePopover(); } catch { /* zaten kapalı */ } };
+
+// Konum rozeti, konum düğmeleri, sim saat ve öğrenci listesi
+function demoCiz() {
+  const rozet = $('#konum-rozet');
+  rozet.textContent = `📍 ${KONUM_AD[D.konum] || '–'}`;
+  rozet.dataset.mod = D.konum || '';
+  for (const b of document.querySelectorAll('#konum-grup [data-mod]')) {
+    const secili = b.dataset.mod === D.konum;
+    b.setAttribute('aria-pressed', String(secili));
+    b.classList.toggle('secili', secili);
+  }
+  const simId = (() => { try { return localStorage.getItem('yervar.userId') || 'u1'; } catch { return 'u1'; } })();
+  const simU = D.users.find((u) => u.id === simId);
+  const simEl = $('#sim-kullanici'); if (simEl) simEl.textContent = simU ? simU.ad : simId;
+  yaz($('#ogr-liste'), D.users.map((u) => `<li><button type="button" class="ogr-btn${u.id === simId ? ' secili' : ''}" aria-pressed="${u.id === simId}" data-uid="${h(u.id)}">
+      <span>${h(u.ad)}</span><span class="ogr-skor">${h(u.guvenSkoru)}</span></button></li>`).join(''));
+}
+
+$('#konum-grup').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-mod]');
+  if (!b) return;
+  try {
+    const r = await api('POST', '/api/admin/location', { mod: b.dataset.mod });
+    D.konum = r?.mod || b.dataset.mod;
+    toast(`Konum: ${KONUM_AD[D.konum] || D.konum}`, 'basari');
+    demoCiz();
+  } catch (err) { hataGoster(err); }
+});
+
+$('#ogr-liste').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-uid]');
+  if (!b) return;
+  try { localStorage.setItem('yervar.userId', b.dataset.uid); } catch { /* yoksay */ }
+  demoCiz();
+  toast('Simüle kullanıcı değişti; öğrenci sekmesi açılıyor', 'basari');
+  window.open('/#oturum', 'ogrenci');
+});
 
 menu.querySelector('.zaman-grup').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-dakika]');
@@ -312,7 +364,6 @@ menu.querySelector('.zaman-grup').addEventListener('click', async (e) => {
   try {
     await api('POST', '/api/admin/time-skip', { dakika });
     toast(`Zaman ${dakika} dk ileri alındı.`, 'basari');
-    menuKapat();
     await yenile();
   } catch (err) { hataGoster(err); } finally { b.disabled = false; }
 });
@@ -322,7 +373,7 @@ const sifirla = $('#sifirla');
 let onayZamani = null;
 function sifirlaNormal() {
   clearTimeout(onayZamani); onayZamani = null;
-  sifirla.textContent = 'Sıfırla';
+  sifirla.textContent = '↺ Sıfırla';
   sifirla.classList.remove('onay');
 }
 sifirla.addEventListener('click', async () => {
@@ -338,9 +389,10 @@ sifirla.addEventListener('click', async () => {
     await api('POST', '/api/admin/reset');
     toast('Demo verisi sıfırlandı.', 'basari');
     D.secili = null;
+    D.gorulenKontrol = null;
     menuKapat();
     await yenile();
   } catch (err) { hataGoster(err); } finally { sifirla.disabled = false; }
 });
 
-const yoklayici = yoklama(yenile, 3000);
+yoklama(yenile, 3000);

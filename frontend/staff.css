@@ -172,3 +172,49 @@
   .sim-saat small { display: none; }
   .detay-eylem { grid-template-columns: 1fr; }
 }
+
+/* ---------- A Blok eklemeleri ---------- */
+.konum-rozet { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 12px; background: rgba(255,255,255,.14); color: #fff; white-space: nowrap; }
+.konum-rozet[data-mod="salonda"] { background: #16A34A; }
+.konum-rozet[data-mod="evde"] { background: #DC2626; }
+.konum-rozet[data-mod="kapali"] { background: #64748B; }
+.menu-saat { float: right; font-variant-numeric: tabular-nums; color: var(--yazi-soluk); font-weight: 700; }
+.konum-grup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.demo-menu .konum-grup .btn { padding-inline: 8px; font-size: 14px; }
+.konum-grup .btn.secili { color: #fff; border-color: transparent; }
+.konum-grup .btn.secili[data-mod="salonda"] { background: #16A34A; }
+.konum-grup .btn.secili[data-mod="evde"] { background: #DC2626; }
+.konum-grup .btn.secili[data-mod="kapali"] { background: #64748B; }
+.demo-menu .zaman-grup { margin-top: 8px; }
+.ogr-liste { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; max-height: 190px; overflow: auto; }
+.ogr-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 36px; padding: 4px 10px; border: 1px solid var(--cizgi); border-radius: var(--radius-sm); background: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ogr-btn:hover { background: #F1F5F9; }
+.ogr-skor { font-variant-numeric: tabular-nums; color: var(--yazi-soluk); font-weight: 800; }
+
+.detay-uyari { font-size: 13.5px; font-weight: 700; color: #991B1B; background: #FEE2E2; border-radius: var(--radius-sm); padding: 6px 10px; }
+
+.sikayet { padding: 14px 18px; flex: 0 1 auto; max-height: 38%; display: flex; flex-direction: column; }
+.sikayet > * + * { margin-top: 8px; }
+.sikayet-liste { list-style: none; margin: 0; padding: 0 4px 2px 0; display: grid; gap: 8px; overflow: auto; align-content: start; }
+.sikayet-kart { display: grid; gap: 6px; border: 1px solid var(--cizgi); border-left: 6px solid var(--p-turuncu); border-radius: var(--radius-sm); padding: 10px 12px; background: #fff; cursor: pointer; }
+.sikayet-kart.kontrol { border-left-color: var(--p-kirmizi); }
+.sikayet-kart.cozuldu { opacity: .55; border-left-color: var(--p-gri); cursor: default; }
+.sikayet-kart .masa-cip { min-height: 32px; font-size: 13px; padding: 2px 10px; cursor: pointer; }
+.kontrol-rozet { background: #FEE2E2; color: #991B1B; }
+.sikayet-meta { font-size: 13.5px; color: var(--yazi-soluk); }
+.sikayet-meta b { color: var(--yazi); }
+.sikayet-kart.kontrol .sikayet-meta b { color: var(--p-kirmizi); }
+.sikayet-liste .bos-durum { padding: 10px 4px; font-size: 14px; list-style: none; }
+
+.akis .bildirim.vurgu { animation: vurgu 1s ease-in-out 3; }
+@keyframes vurgu { 50% { background: #FEE2E2; } }
+@media (prefers-reduced-motion: reduce) { .akis .bildirim.vurgu { animation: none; background: #FEE2E2; } }
+
+@media (min-width: 1024px) {
+  .detay { max-height: 34%; }
+  .akis { min-height: 160px; }
+}
+@media (max-width: 1023px) {
+  .sikayet { max-height: none; }
+  .sikayet-liste { max-height: 60vh; }
+}

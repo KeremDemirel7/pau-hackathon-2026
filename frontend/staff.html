@@ -17,21 +17,29 @@
       <div class="logo"><span class="logo-isaret" aria-hidden="true"></span>YerVar · Görevli Paneli</div>
       <div class="sim-saat"><small>Simülasyon saati</small><span id="sim-saat">--:--:--</span></div>
       <div class="ust-sag">
+        <span class="konum-rozet" id="konum-rozet">📍 –</span>
         <button type="button" class="demo-tetik" id="demo-tetik" commandfor="demo-menu" command="toggle-popover" aria-expanded="false">
           🎬 Demo kontrolleri <span class="ok" aria-hidden="true">▾</span>
         </button>
         <div id="demo-menu" class="demo-menu" popover="auto" aria-labelledby="demo-tetik">
-          <p class="menu-baslik" id="zaman-baslik">Zamanı hızlandır</p>
-          <p class="menu-aciklama">Simülasyon saatini ileri alır; süresi dolan rezervasyonlar ve molalar hemen işlenir.</p>
+          <p class="menu-baslik" id="zaman-baslik">⏩ Zamanı ileri sar <span class="menu-saat" id="menu-saat">--:--</span></p>
           <div class="zaman-grup" role="group" aria-labelledby="zaman-baslik">
-            <button type="button" class="btn turkuaz" data-dakika="10" aria-label="10 dakika zamanı hızlandır">+10 dk</button>
-            <button type="button" class="btn ikincil" data-dakika="30" aria-label="30 dakika zamanı hızlandır">+30 dk</button>
-            <button type="button" class="btn ikincil" data-dakika="60" aria-label="60 dakika zamanı hızlandır">+60 dk</button>
+            <button type="button" class="btn turkuaz" data-dakika="5" aria-label="5 dakika ileri sar">+5 dk</button>
+            <button type="button" class="btn ikincil" data-dakika="20" aria-label="20 dakika ileri sar">+20 dk</button>
+            <button type="button" class="btn ikincil" data-dakika="60" aria-label="60 dakika ileri sar">+60 dk</button>
           </div>
           <hr>
-          <p class="menu-baslik">Demoyu baştan başlat</p>
-          <p class="menu-aciklama">Masalar, oturumlar, bildirimler ve saat başlangıç hâline döner.</p>
-          <button type="button" class="btn tehlike-ince tam" id="sifirla">Sıfırla</button>
+          <p class="menu-baslik" id="konum-baslik">📍 Konum</p>
+          <div class="konum-grup" id="konum-grup" role="group" aria-labelledby="konum-baslik">
+            <button type="button" class="btn ikincil" data-mod="salonda" aria-pressed="false">Salonda</button>
+            <button type="button" class="btn ikincil" data-mod="evde" aria-pressed="false">Evde</button>
+            <button type="button" class="btn ikincil" data-mod="kapali" aria-pressed="false">Kapalı</button>
+          </div>
+          <hr>
+          <p class="menu-baslik" id="ogr-baslik">👤 Simüle kullanıcı: <b id="sim-kullanici">u1</b></p>
+          <ul class="ogr-liste" id="ogr-liste" aria-labelledby="ogr-baslik"></ul>
+          <hr>
+          <button type="button" class="btn tehlike-ince tam" id="sifirla">↺ Sıfırla</button>
         </div>
       </div>
     </div>
@@ -47,7 +55,7 @@
         <li><b id="o-dolu">%–</b><span>dolu</span></li>
         <li><b id="o-bos">–</b><span>boş masa</span></li>
         <li><b id="o-molada">–</b><span>molada</span></li>
-        <li><b id="o-supheli">–</b><span>şüpheli (eşya var, kişi yok)</span></li>
+        <li><b id="o-rezerve">–</b><span>rezerve</span></li>
         <li><b id="o-yanan">0</b><span>yanan rezervasyon</span></li>
         <li><b id="o-otomatik">0</b><span>otomatik boşaltma</span></li>
       </ul>
@@ -56,17 +64,8 @@
     <div class="ana">
       <section class="kart harita-kart" aria-labelledby="kroki-baslik">
         <div class="harita-ust">
-          <h2 class="kart-baslik" id="kroki-baslik">Canlı kat planı</h2>
-          <div class="segment" id="kat-secici" role="group" aria-label="Kat">
-            <button type="button" data-deger="1">1. Kat</button>
-            <button type="button" data-deger="2">2. Kat</button>
+          <h2 class="kart-baslik" id="kroki-baslik">A Blok · canlı plan</h2>
           </div>
-          <div class="segment" id="gorunum-secici" role="group" aria-label="Görünüm">
-            <button type="button" data-deger="klasik">Klasik görünüm</button>
-            <button type="button" data-deger="yervar">YerVar görünümü</button>
-          </div>
-        </div>
-        <p class="klasik-satir" id="klasik-satir"></p>
         <ul class="lejant" id="lejant" aria-label="Renklerin anlamı"></ul>
         <div id="kroki" class="kroki-kap"></div>
       </section>
@@ -75,6 +74,11 @@
         <section class="kart detay" id="detay" aria-labelledby="detay-baslik" aria-live="polite">
           <h2 class="kart-baslik" id="detay-baslik">Masa detayı</h2>
           <p class="soluk">Ayrıntı görmek için haritada bir masaya tıkla.</p>
+        </section>
+
+        <section class="kart sikayet" aria-labelledby="sikayet-baslik">
+          <h2 class="kart-baslik" id="sikayet-baslik">Şikâyet kuyruğu <span id="sikayet-sayi" class="sayi"></span></h2>
+          <ul class="sikayet-liste" id="sikayetler"></ul>
         </section>
 
         <section class="kart akis" aria-labelledby="akis-baslik">
@@ -86,7 +90,7 @@
             </div>
           </div>
           <ul class="oncelik-lejant" aria-label="Bildirim renklerinin anlamı">
-            <li><i class="oncelik-renk kirmizi" aria-hidden="true"></i>Kırmızı: görevli gitmeli</li>
+            <li><i class="oncelik-renk kirmizi" aria-hidden="true"></i>Kırmızı: kontrole git</li>
             <li><i class="oncelik-renk turuncu" aria-hidden="true"></i>Turuncu: uyarı</li>
             <li><i class="oncelik-renk gri" aria-hidden="true"></i>Gri: bilgi</li>
           </ul>

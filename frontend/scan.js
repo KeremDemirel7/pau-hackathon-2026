@@ -1,5 +1,5 @@
 // YerVar — QR hedef sayfası: scan.html?type=entrance|table|exit&id=...
-import { api, h, saatYaz, skorRozeti, kullaniciId, kullaniciCikis, kullaniciListesiCiz } from './api.js';
+import { api, h, saatYaz, skorRozeti } from './api.js';
 import { ozellikMetni } from './kroki.js';
 
 const ekran = document.getElementById('ekran');
@@ -7,8 +7,8 @@ const p = new URLSearchParams(location.search);
 const tur = p.get('type');
 const masaId = p.get('id');
 
-const BASLIK = { entrance: 'Kapı girişi', exit: 'Çıkış', table: masaId ? `Masa ${masaId}` : 'Masa' };
-const IKON = { entrance: '🚪', exit: '👋', table: '🪑' };
+const BASLIK = { entrance: 'Kapı QR kodu', door: 'Kapı QR kodu', exit: 'Çıkış', table: masaId ? `Masa ${masaId}` : 'Masa' };
+const IKON = { entrance: '🚪', door: '🚪', exit: '👋', table: '🪑' };
 const geriDon = '<a class="btn tam buyuk-btn" href="./#oturum">Uygulamaya dön</a>';
 
 function sonuc(basarili, baslik, aciklama, ek = '') {
@@ -33,32 +33,19 @@ function ustGuncelle(u) {
   if (!u) { sag.hidden = true; return; }
   sag.hidden = false;
   document.getElementById('ust-skor').innerHTML = skorRozeti(u.guvenSkoru);
-  document.getElementById('ust-ad').textContent = `${String(u.ad).split(" ")[0]} · Değiştir`;
+  document.getElementById('ust-ad').textContent = u.ad;
 }
-document.getElementById('ust-ad').addEventListener('click', () => { kullaniciCikis(); ustGuncelle(null); kullaniciSor(); });
-
-function kullaniciSor() {
-  ekran.innerHTML = `
-    <div class="tarama-ikon" aria-hidden="true">${IKON[tur] || '👤'}</div>
-    <h1>${h(BASLIK[tur] || 'YerVar')}</h1>
-    <p class="soluk">Devam etmek için kim olduğunu seç.</p>
-    <ul class="kullanici-liste" id="kullanici-liste" style="text-align:left"></ul>`;
-  kullaniciListesiCiz(document.getElementById('kullanici-liste'), () => baslat());
-}
-
 async function baslat() {
   if (!BASLIK[tur]) { sonuc(false, 'Geçersiz QR kodu', 'Bu QR kodu YerVar\'a ait değil.'); return; }
-  if (!kullaniciId()) { kullaniciSor(); return; }
   bekle('Yükleniyor…');
   let me;
   try {
     me = await api('GET', '/api/me');
   } catch (e) {
-    if (e.durum === 401) { kullaniciCikis(); kullaniciSor(); return; }
-    hata(e); return;
+    sonuc(false, 'Oturum açılamadı', 'Oturum açılamadı, sayfayı yenile.'); return;
   }
   ustGuncelle(me);
-  if (tur === 'entrance') return kapi();
+  if (tur === 'entrance' || tur === 'door') return kapi();
   if (tur === 'table') return masa(me);
   if (tur === 'exit') return cikis();
 }
@@ -80,22 +67,37 @@ async function kapi() {
   bekle('Konumun doğrulanıyor…');
   const konum = await konumAl();
   try {
-    const c = await api('POST', '/api/scan/entrance', konum);
+    const c = await api('POST', '/api/scan/door', konum);
     const s = c.session;
+    if (c.islem === 'cikis_menu') return cikis();
+    if (c.islem === 'donus') {
+      sonuc(true, 'Hoş geldin!', `Molandan döndün. Masandaki${s?.tableId ? ` (<b>${h(s.tableId)}</b>)` : ''} QR'ı okut, molan bitsin.`,
+        s?.tableId ? `<a class="btn ikincil tam" href="scan.html?type=table&id=${encodeURIComponent(s.tableId)}">Masa QR'ını bu cihazda aç</a>` : '');
+      return;
+    }
+    const kalan = s?.sonGecerlilik ? `${h(saatYaz(s.sonGecerlilik))}'e kadar` : '10 dk içinde';
     if (s?.tableId) {
-      sonuc(true, 'Kapı girişi onaylandı', `Masan <b>${h(s.tableId)}</b>. ${saatYaz(s.sonGecerlilik) ? `${h(saatYaz(s.sonGecerlilik))}'e kadar` : '10 dk içinde'} masa QR'ını okut.`);
+      sonuc(true, 'Giriş onaylandı', `Masan <b>${h(s.tableId)}</b>. ${kalan} masa QR'ını okut; yoksa masa boşalır.`,
+        `<a class="btn ikincil tam" href="scan.html?type=table&id=${encodeURIComponent(s.tableId)}">Masa QR'ını bu cihazda aç</a>`);
     } else {
       const o = c.oneriler || [];
-      // Öneriler artık "neden" taşımaz: masa özelliklerini GET /api/tables'tan yazıyla göster
       let masalar = [];
       if (o.length) { try { masalar = (await api('GET', '/api/tables')).tables || []; } catch { /* özelliksiz göster */ } }
       const ozellik = (x) => x.tableIds.map((id) => masalar.find((t) => t.id === id)).filter(Boolean).map(ozellikMetni).join(' / ');
       const liste = o.length ? `<div class="ai-sonuc" style="text-align:left"><p class="kart-baslik">Senin için boş masalar</p>${o.map((x) => `
         <div class="oneri-kart"><div class="oneri-ust">${x.tableIds.map((id) => `<span class="masa-cip">${h(id)}</span>`).join('')}<span class="puan">Uygunluk %${h(x.puan)}</span></div>
         ${ozellik(x) ? `<p class="oneri-neden">${h(ozellik(x))}</p>` : ''}</div>`).join('')}</div>` : '';
-      sonuc(true, 'Hoş geldin!', 'Rezervasyonun yok; boş bir masaya otur ve masadaki QR\'ı okut.', liste);
+      sonuc(true, 'Giriş onaylandı', `Rezervasyonun yok; boş bir masa seç. ${kalan} masadaki QR'ı okut.`, liste);
     }
-  } catch (e) { hata(e); }
+  } catch (e) {
+    if (e.durum === 403) {
+      ekran.innerHTML = `
+        <div class="tarama-ikon hata" aria-hidden="true">📍</div>
+        <h1>Kütüphanede değilsin</h1>
+        <p class="soluk">${h(e.message)}</p>
+        ${geriDon}`;
+    } else hata(e);
+  }
 }
 
 // ---------- Masa ----------
@@ -105,7 +107,7 @@ async function masa(me) {
   const donus = durum === 'molada' || durum === 'cikti';
   bekle(donus ? 'Masana dönüşün kaydediliyor…' : 'Masaya oturuşun kaydediliyor…');
   try {
-    const s = await api('POST', donus ? '/api/scan/return' : '/api/scan/table', { tableId: masaId });
+    const s = await api('POST', '/api/scan/table', { tableId: masaId });
     sonuc(true, donus ? 'Tekrar hoş geldin' : `${masaId} masasındasın`,
       `İyi çalışmalar!${s?.oturumBitis ? ` Oturumun ${h(saatYaz(s.oturumBitis))}'e kadar.` : ''}`);
   } catch (e) { hata(e); }
@@ -118,9 +120,9 @@ function cikis() {
     <h1>Çıkış</h1>
     <p class="soluk">Ne yapmak istiyorsun?</p>
     <div class="btn-grup">
+      <button type="button" class="btn buyuk-btn tehlike-ince" data-tur="cikis">Tamamen çık</button>
       <button type="button" class="btn buyuk-btn" data-tur="yemek">🍽 Yemek molası (60 dk)</button>
       <button type="button" class="btn buyuk-btn ikincil" data-tur="ihtiyac">🚻 İhtiyaç molası (15 dk)</button>
-      <button type="button" class="btn buyuk-btn tehlike-ince" data-tur="cikis">Çıkış yap</button>
     </div>`;
   ekran.querySelector('.btn-grup').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-tur]');
@@ -129,10 +131,10 @@ function cikis() {
     try {
       const s = await api('POST', '/api/scan/exit', { tur: b.dataset.tur });
       if (b.dataset.tur === 'cikis') {
-        sonuc(true, 'Çıkışın kaydedildi', `${s?.sonGecerlilik ? `${h(saatYaz(s.sonGecerlilik))}'e kadar` : '20 dk içinde'} dönüp masa QR'ını okutmazsan masan boşaltılır.`);
+        sonuc(true, 'Çıkışın kaydedildi', 'Oturumun bitti. Yine bekleriz!');
       } else {
         sonuc(true, b.dataset.tur === 'yemek' ? 'Yemek molası başladı' : 'İhtiyaç molası başladı',
-          `${s?.molaBitis ? `${h(saatYaz(s.molaBitis))}'e kadar` : 'Mola bitmeden'} dönüp masa QR'ını okut. Masan seni bekliyor.`);
+          `${s?.molaBitis ? `${h(saatYaz(s.molaBitis))}'e kadar` : 'Mola bitmeden'} dönüp masadaki QR'ı okut. Masan seni bekliyor.`);
       }
     } catch (err) { hata(err); }
   });
